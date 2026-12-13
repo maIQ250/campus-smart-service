@@ -1,137 +1,393 @@
 import {
-  ArrowUp,
   Bot,
-  BookOpenText,
-  ExternalLink,
-  MessageCircleMore,
+  History,
+  LoaderCircle,
   RotateCcw,
   ShieldAlert,
-  Sparkles,
+  ShieldCheck,
+  Trash2,
   UserRound,
 } from 'lucide-react';
-import {
-  FormEvent,
-  KeyboardEvent,
-  useEffect,
-  useRef,
-  useState,
-} from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { chatResponseText } from '../api/chatAdapter';
+import { mockChatPrompts } from '../api/mockChatService';
+import { ChatComposer } from '../components/chat/ChatComposer';
+import { ChatResponseView } from '../components/chat/ChatResponseView';
+import { ChatSidebar } from '../components/chat/ChatSidebar';
 import { EmptyState } from '../components/common/EmptyState';
 import { PageHeader } from '../components/common/PageHeader';
-import { mockQuestions } from '../data/mockQuestions';
-import { getAIAnswer } from '../services/campusService';
-import type { ChatMessage } from '../types';
+import {
+  chatService,
+  formatChatError,
+} from '../services/chatService';
+import type {
+  ChatRequest,
+  ChatResponse,
+  ChatUiMessage,
+  Conversation,
+  Health,
+  LocalChatHistoryItem,
+} from '../types/chatApi';
 
-const WELCOME_MESSAGE: ChatMessage = {
+const WELCOME_MESSAGE: ChatUiMessage = {
   id: 'welcome',
   role: 'assistant',
   content:
-    '你好，我是校园服务演示助手。你可以询问成绩、学籍、图书馆、校园卡或新生报到等事项。\n\n当前仅使用本地模拟数据进行关键词匹配，未连接真实 AI 服务。',
+    '你好，我是校园服务助手。当前聊天按后端 OpenAPI 的会话、引用块和回答状态模型运行。\n\nMock 模式的资料均为示例大学虚构数据，不代表珠海科技学院的真实通知。',
   timestamp: new Date().toISOString(),
-  relatedGuides: [],
   isDemo: true,
 };
 
-function createMessageId(): string {
-  return crypto.randomUUID();
+function createWelcomeMessage(): ChatUiMessage {
+  return { ...WELCOME_MESSAGE, timestamp: new Date().toISOString() };
+}
+
+function mapHistoryToMessages(conversation: Conversation): ChatUiMessage[] {
+  const messages: ChatUiMessage[] = [createWelcomeMessage()];
+
+  for (const turn of conversation.turns) {
+    messages.push({
+      id: turn.message_id,
+      role: 'user',
+      content: turn.message,
+      timestamp: turn.answer?.answered_at ?? new Date().toISOString(),
+    });
+
+    messages.push(
+      turn.answer
+        ? {
+            id: turn.answer.request_id,
+            role: 'assistant',
+            content: chatResponseText(turn.answer),
+            timestamp: turn.answer.answered_at,
+            response: turn.answer,
+            isDemo: true,
+          }
+        : {
+            id: `expired-${turn.message_id}`,
+            role: 'assistant',
+            content: '资料已更新，请重新提问。',
+            timestamp: new Date().toISOString(),
+            isDemo: true,
+          },
+    );
+  }
+
+  return messages;
 }
 
 export function ChatPage() {
   const [searchParams] = useSearchParams();
-  const [messages, setMessages] = useState<ChatMessage[]>([WELCOME_MESSAGE]);
+  const [messages, setMessages] = useState<ChatUiMessage[]>([
+    createWelcomeMessage(),
+  ]);
   const [input, setInput] = useState(searchParams.get('q') ?? '');
-  const [isLoading, setIsLoading] = useState(false);
+  const [conversationId, setConversationId] = useState<string | null>(null);
+  const [conversations, setConversations] = useState<LocalChatHistoryItem[]>(
+    [],
+  );
+  const [isInitializing, setIsInitializing] = useState(true);
+  const [isSending, setIsSending] = useState(false);
+  const [isStopping, setIsStopping] = useState(false);
+  const [isHistoryLoading, setIsHistoryLoading] = useState(false);
+  const [isResetting, setIsResetting] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [requestError, setRequestError] = useState('');
+  const [connectionError, setConnectionError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [failedRequest, setFailedRequest] = useState<ChatRequest | null>(null);
+  const [activeRequest, setActiveRequest] = useState<ChatRequest | null>(null);
+  const [health, setHealth] = useState<Health | null>(null);
   const messageEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const sendingRef = useRef(false);
+  const stopRequestedRef = useRef(false);
+  const requestControllerRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    setConversations(chatService.listConversations());
+
+    void Promise.all([chatService.health(), chatService.startSession()])
+      .then(([healthResult]) => {
+        if (active) {
+          setHealth(healthResult);
+          setConnectionError('');
+        }
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setConnectionError(formatChatError(error));
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setIsInitializing(false);
+        }
+      });
+
+    return () => {
+      active = false;
+      requestControllerRef.current?.abort();
+    };
+  }, []);
 
   useEffect(() => {
     messageEndRef.current?.scrollIntoView({
       behavior: messages.length > 1 ? 'smooth' : 'instant',
       block: 'end',
     });
-  }, [messages, isLoading]);
+  }, [messages, isSending]);
 
-  async function sendQuestion(question: string) {
-    const trimmed = question.trim();
-
-    if (!trimmed || isLoading) {
+  async function executeRequest(
+    request: ChatRequest,
+    appendUserMessage: boolean,
+  ) {
+    if (sendingRef.current) {
       return;
     }
 
-    const userMessage: ChatMessage = {
-      id: createMessageId(),
-      role: 'user',
-      content: trimmed,
-      timestamp: new Date().toISOString(),
-      relatedGuides: [],
-    };
-
-    setMessages((current) => [...current, userMessage]);
-    setInput('');
+    sendingRef.current = true;
+    stopRequestedRef.current = false;
+    const controller = new AbortController();
+    requestControllerRef.current = controller;
+    setActiveRequest(request);
+    setFailedRequest(null);
     setRequestError('');
-    setIsLoading(true);
+    setNotice('');
+    setIsSending(true);
+
+    if (appendUserMessage) {
+      setMessages((current) => [
+        ...current,
+        {
+          id: request.message_id,
+          role: 'user',
+          content: request.message,
+          timestamp: new Date().toISOString(),
+        },
+      ]);
+    }
 
     try {
-      const response = await getAIAnswer(trimmed);
-      const answer: ChatMessage = {
-        id: createMessageId(),
-        role: 'assistant',
-        content: response.data.content,
-        timestamp: new Date().toISOString(),
-        relatedGuides: response.data.relatedGuides,
-        sources: response.data.sources,
-        isDemo: true,
-      };
+      const response: ChatResponse = await chatService.send(
+        request,
+        controller.signal,
+      );
 
-      setMessages((current) => [...current, answer]);
-    } catch {
-      setRequestError('演示问答暂时不可用，请稍后重试。');
+      if (stopRequestedRef.current) {
+        return;
+      }
+
+      setConversationId(response.conversation_id);
+      setMessages((current) => [
+        ...current,
+        {
+          id: response.request_id,
+          role: 'assistant',
+          content: chatResponseText(response),
+          timestamp: response.answered_at,
+          response,
+          isDemo: true,
+        },
+      ]);
+      setConversations(chatService.listConversations());
+      setConnectionError('');
+    } catch (error) {
+      if (
+        error instanceof DOMException &&
+        error.name === 'AbortError' &&
+        stopRequestedRef.current
+      ) {
+        setNotice('本次生成已停止，未写入对话历史。');
+      } else if (
+        !(error instanceof DOMException && error.name === 'AbortError')
+      ) {
+        setRequestError(formatChatError(error));
+        setFailedRequest(request);
+      }
     } finally {
-      setIsLoading(false);
+      sendingRef.current = false;
+      requestControllerRef.current = null;
+      setActiveRequest(null);
+      setIsSending(false);
+      setIsStopping(false);
       inputRef.current?.focus();
     }
   }
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    void sendQuestion(input);
+  function sendQuestion(question: string) {
+    const message = question.trim();
+
+    if (!message || sendingRef.current) {
+      return;
+    }
+
+    const request: ChatRequest = {
+      conversation_id: conversationId,
+      message_id: crypto.randomUUID(),
+      message,
+    };
+
+    setInput('');
+    void executeRequest(request, true);
   }
 
-  function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (
-      event.key === 'Enter' &&
-      !event.shiftKey &&
-      !event.nativeEvent.isComposing
-    ) {
-      event.preventDefault();
-      void sendQuestion(input);
+  function retryFailedRequest() {
+    if (failedRequest) {
+      void executeRequest(failedRequest, false);
     }
   }
 
-  function clearConversation() {
-    setMessages([{ ...WELCOME_MESSAGE, timestamp: new Date().toISOString() }]);
+  async function stopGeneration() {
+    const request = activeRequest;
+
+    if (!request || isStopping) {
+      return;
+    }
+
+    stopRequestedRef.current = true;
+    setIsStopping(true);
+    requestControllerRef.current?.abort();
+
+    try {
+      const result = await chatService.cancel(request.message_id);
+      setNotice(
+        result.status === 'cancelled'
+          ? '本次生成已停止，未写入对话历史。'
+          : '后端表示本次回答已经完成，请重新读取当前会话历史。',
+      );
+    } catch (error) {
+      setRequestError(`停止请求失败：${formatChatError(error)}`);
+    }
+  }
+
+  async function loadHistory(targetConversationId = conversationId) {
+    if (!targetConversationId || sendingRef.current || isHistoryLoading) {
+      return;
+    }
+
+    setIsHistoryLoading(true);
+    setRequestError('');
+    setNotice('');
+
+    try {
+      const history = await chatService.history(targetConversationId);
+      setConversationId(history.conversation_id);
+      setMessages(mapHistoryToMessages(history));
+      setNotice('已重新读取并核验当前会话历史。');
+    } catch (error) {
+      setRequestError(formatChatError(error));
+    } finally {
+      setIsHistoryLoading(false);
+    }
+  }
+
+  async function deleteConversation(targetConversationId = conversationId) {
+    if (!targetConversationId || isDeleting || sendingRef.current) {
+      return;
+    }
+
+    setIsDeleting(true);
+    setRequestError('');
+
+    try {
+      await chatService.remove(targetConversationId);
+      setConversations(chatService.listConversations());
+      if (targetConversationId === conversationId) {
+        resetLocalConversation();
+      }
+      setNotice('所选对话已删除。');
+    } catch (error) {
+      setRequestError(formatChatError(error));
+    } finally {
+      setIsDeleting(false);
+      setConfirmDelete(false);
+    }
+  }
+
+  async function clearAndResetSession() {
+    if (sendingRef.current || isResetting) {
+      return;
+    }
+
+    setIsResetting(true);
+    setRequestError('');
+
+    try {
+      await chatService.endSession();
+      const nextSession = await chatService.startSession();
+      setHealth(await chatService.health());
+      setConnectionError('');
+      resetLocalConversation();
+      setNotice(
+        `聊天画面已清空，新的学生会话已建立（${nextSession.expires_at} 到期）。`,
+      );
+    } catch (error) {
+      setRequestError(formatChatError(error));
+    } finally {
+      setIsResetting(false);
+    }
+  }
+
+  function resetLocalConversation() {
+    requestControllerRef.current?.abort();
+    sendingRef.current = false;
+    stopRequestedRef.current = false;
+    setMessages([createWelcomeMessage()]);
+    setConversationId(null);
     setInput('');
     setRequestError('');
-    setIsLoading(false);
+    setFailedRequest(null);
+    setActiveRequest(null);
+    setIsSending(false);
+    setIsStopping(false);
+  }
+
+  function startNewConversation() {
+    if (sendingRef.current) {
+      return;
+    }
+    resetLocalConversation();
+    setNotice('已创建新的空白对话。');
     inputRef.current?.focus();
   }
+
+  const isBusy =
+    isInitializing ||
+    isSending ||
+    isHistoryLoading ||
+    isResetting ||
+    isDeleting;
+  const serviceLabel = isInitializing
+    ? '正在创建学生会话'
+    : connectionError
+      ? '后端未连接'
+      : health?.status === 'degraded'
+        ? '服务降级可用'
+        : '后端已连接';
 
   return (
     <div className="chat-page">
       <PageHeader
-        eyebrow="本地关键词匹配演示"
+        eyebrow="OpenAPI 会话与结构化回答"
         title="AI 智能问答"
-        description="描述你的校园办事问题，助手会从本地指南库中查找可能相关的条目。"
+        description="按后端契约展示回答块、引用来源、追问选项、图片和降级状态。"
         action={
           <button
             className="button button--outline"
             type="button"
-            onClick={clearConversation}
+            disabled={isBusy}
+            onClick={() => void clearAndResetSession()}
           >
-            <RotateCcw size={16} aria-hidden="true" />
-            清空对话
+            {isResetting ? (
+              <LoaderCircle className="spin" size={16} aria-hidden="true" />
+            ) : (
+              <RotateCcw size={16} aria-hidden="true" />
+            )}
+            {isResetting ? '正在重置…' : '清空并重置会话'}
           </button>
         }
       />
@@ -140,37 +396,31 @@ export function ChatPage() {
         <ShieldAlert size={19} aria-hidden="true" />
         <div>
           <strong>当前为前端演示模式，尚未连接真实 AI 服务。</strong>
-          <span>回答由本地关键词匹配生成，不代表学校官方答复。</span>
+          <span>
+            演示数据 · 非珠海科技学院官方办事信息。所有交互和图片均在本地
+            Mock 中完成。
+          </span>
         </div>
       </div>
 
+      {connectionError && (
+        <div className="chat-connection-error" role="alert">
+          <ShieldAlert size={17} aria-hidden="true" />
+          <span>{connectionError}</span>
+        </div>
+      )}
+
       <div className="chat-layout">
-        <aside className="quick-questions">
-          <div className="quick-questions__heading">
-            <MessageCircleMore size={18} aria-hidden="true" />
-            <div>
-              <strong>常见问题</strong>
-              <span>点击即可提问</span>
-            </div>
-          </div>
-          <div className="quick-questions__list">
-            {mockQuestions.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                disabled={isLoading}
-                onClick={() => void sendQuestion(item.question)}
-              >
-                {item.question}
-                <ArrowUp className="quick-questions__arrow" size={15} />
-              </button>
-            ))}
-          </div>
-          <div className="quick-questions__note">
-            <Sparkles size={16} aria-hidden="true" />
-            <span>最多返回 3 个相关指南，并标注资料来源。</span>
-          </div>
-        </aside>
+        <ChatSidebar
+          prompts={mockChatPrompts}
+          conversations={conversations}
+          currentConversationId={conversationId}
+          disabled={isBusy}
+          onNewConversation={startNewConversation}
+          onSelectConversation={(id) => void loadHistory(id)}
+          onDeleteConversation={deleteConversation}
+          onSelectPrompt={sendQuestion}
+        />
 
         <section className="chat-panel" aria-label="智能问答对话">
           <div className="chat-panel__header">
@@ -182,17 +432,69 @@ export function ChatPage() {
                 <strong>校园服务助手</strong>
                 <span>
                   <i aria-hidden="true" />
-                  本地模拟在线
+                  {serviceLabel}
                 </span>
               </div>
             </div>
-            <span className="chat-panel__mode">DEMO</span>
+            <span className="chat-panel__mode">LOCAL MOCK</span>
+          </div>
+
+          <div className="chat-session-bar">
+            <span>
+              {conversationId
+                ? `当前会话 ${conversationId.slice(0, 8)}…`
+                : '尚未创建对话'}
+            </span>
+            <div>
+              <button
+                type="button"
+                disabled={!conversationId || isBusy}
+                onClick={() => void loadHistory()}
+              >
+                {isHistoryLoading ? (
+                  <LoaderCircle className="spin" size={14} aria-hidden="true" />
+                ) : (
+                  <History size={14} aria-hidden="true" />
+                )}
+                重新读取
+              </button>
+              {confirmDelete ? (
+                <>
+                  <button
+                    className="is-danger"
+                    type="button"
+                    disabled={isDeleting}
+                    onClick={() => void deleteConversation()}
+                  >
+                    确认删除
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isDeleting}
+                    onClick={() => setConfirmDelete(false)}
+                  >
+                    取消
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  disabled={!conversationId || isBusy}
+                  onClick={() => setConfirmDelete(true)}
+                >
+                  <Trash2 size={14} aria-hidden="true" />
+                  删除当前对话
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="chat-messages" aria-live="polite">
             {messages.map((message) => (
               <article
-                className={`chat-message chat-message--${message.role}`}
+                className={`chat-message chat-message--${message.role}${
+                  message.response ? ' chat-message--response' : ''
+                }`}
                 key={message.id}
               >
                 <span className="chat-message__avatar">
@@ -207,55 +509,23 @@ export function ChatPage() {
                     <strong>
                       {message.role === 'assistant' ? '校园服务助手' : '你'}
                     </strong>
-                    {message.isDemo && <span>演示回答</span>}
-                  </div>
-                  <div className="chat-message__content">
-                    {message.content.split('\n\n').map((paragraph) => (
-                      <p key={paragraph}>{paragraph}</p>
-                    ))}
+                    {message.isDemo && <span>Mock 示例</span>}
+                    {message.role === 'assistant' && message.response && (
+                      <span>{message.response.status}</span>
+                    )}
                   </div>
 
-                  {message.relatedGuides.length > 0 && (
-                    <div className="related-guides">
-                      <div className="related-guides__heading">
-                        <BookOpenText size={16} aria-hidden="true" />
-                        相关办事指南
-                      </div>
-                      {message.relatedGuides.map((guide) => (
-                        <Link key={guide.id} to={`/guides/${guide.id}`}>
-                          <div>
-                            <strong>{guide.title}</strong>
-                            <span>{guide.summary}</span>
-                          </div>
-                          <ArrowUp size={16} aria-hidden="true" />
-                        </Link>
-                      ))}
-                    </div>
-                  )}
-
-                  {message.sources && message.sources.length > 0 && (
-                    <div className="source-list">
-                      <span>资料来源</span>
-                      {message.sources.map((source) => (
-                        <div key={`${message.id}-${source.title}`}>
-                          {source.url ? (
-                            <a
-                              href={source.url}
-                              target="_blank"
-                              rel="noreferrer"
-                            >
-                              {source.title}
-                              <ExternalLink size={13} aria-hidden="true" />
-                            </a>
-                          ) : (
-                            <strong>{source.title}</strong>
-                          )}
-                          <small>
-                            {source.updatedAt
-                              ? `更新于 ${source.updatedAt}`
-                              : '暂无核实时间'}
-                          </small>
-                        </div>
+                  {message.response ? (
+                    <ChatResponseView
+                      response={message.response}
+                      isDemo={Boolean(message.isDemo)}
+                      optionsDisabled={isBusy}
+                      onOptionSelect={sendQuestion}
+                    />
+                  ) : (
+                    <div className="chat-message__content">
+                      {message.content.split('\n\n').map((paragraph) => (
+                        <p key={paragraph}>{paragraph}</p>
                       ))}
                     </div>
                   )}
@@ -263,7 +533,7 @@ export function ChatPage() {
               </article>
             ))}
 
-            {isLoading && (
+            {isSending && (
               <article className="chat-message chat-message--assistant">
                 <span className="chat-message__avatar">
                   <Bot size={18} aria-hidden="true" />
@@ -271,31 +541,41 @@ export function ChatPage() {
                 <div className="chat-message__body">
                   <div className="chat-message__meta">
                     <strong>校园服务助手</strong>
-                    <span>正在匹配</span>
+                    <span>{isStopping ? '正在停止' : '正在查询'}</span>
                   </div>
                   <div className="typing-indicator" aria-label="正在加载回答">
                     <i />
                     <i />
                     <i />
-                    <span>正在检索本地指南库…</span>
+                    <span>正在查询校园资料并核验来源…</span>
                   </div>
                 </div>
               </article>
             )}
 
+            {notice && (
+              <div className="chat-notice" role="status">
+                <ShieldCheck size={16} aria-hidden="true" />
+                {notice}
+              </div>
+            )}
+
             {requestError && (
               <div className="chat-error" role="alert">
                 <EmptyState
-                  title="本次回答未能完成"
+                  title="本次操作未能完成"
                   description={requestError}
                   action={
-                    <button
-                      className="button button--outline"
-                      type="button"
-                      onClick={() => void sendQuestion(messages.at(-1)?.content ?? '')}
-                    >
-                      重新尝试
-                    </button>
+                    failedRequest ? (
+                      <button
+                        className="button button--outline"
+                        type="button"
+                        disabled={isSending}
+                        onClick={retryFailedRequest}
+                      >
+                        使用原消息重试
+                      </button>
+                    ) : undefined
                   }
                 />
               </div>
@@ -304,32 +584,16 @@ export function ChatPage() {
             <div ref={messageEndRef} />
           </div>
 
-          <div className="chat-composer">
-            <form onSubmit={handleSubmit}>
-              <label className="sr-only" htmlFor="chat-input">
-                输入校园服务问题
-              </label>
-              <textarea
-                id="chat-input"
-                ref={inputRef}
-                rows={2}
-                value={input}
-                disabled={isLoading}
-                onChange={(event) => setInput(event.target.value)}
-                onKeyDown={handleKeyDown}
-                placeholder="例如：图书馆借阅需要准备什么？"
-              />
-              <button
-                className="chat-send"
-                type="submit"
-                aria-label="发送问题"
-                disabled={isLoading || !input.trim()}
-              >
-                <ArrowUp size={19} aria-hidden="true" />
-              </button>
-            </form>
-            <p>Enter 发送 · Shift + Enter 换行 · 回答内容仅用于功能演示</p>
-          </div>
+          <ChatComposer
+            input={input}
+            inputRef={inputRef}
+            disabled={isBusy}
+            isSending={isSending}
+            isStopping={isStopping}
+            onInputChange={setInput}
+            onSend={sendQuestion}
+            onStop={() => void stopGeneration()}
+          />
         </section>
       </div>
     </div>
