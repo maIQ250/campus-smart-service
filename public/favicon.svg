@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="智汇校园">
+  <defs>
+    <linearGradient id="bg" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#3489F1"/>
+      <stop offset="1" stop-color="#16A8C3"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="url(#bg)"/>
+  <path d="M32 13.5l3.25 9.5L45 26.5l-9.75 3.5L32 39.5l-3.25-9.5L19 26.5l9.75-3.5L32 13.5z" fill="#fff"/>
+  <circle cx="46" cy="17" r="3" fill="#9CE8F2"/>
+  <circle cx="18" cy="43" r="2.4" fill="#A7D7FF"/>
+  <path d="M17 28h7M20.5 24.5v7" stroke="#fff" stroke-width="2.2" stroke-linecap="round" opacity=".8"/>
+</svg>

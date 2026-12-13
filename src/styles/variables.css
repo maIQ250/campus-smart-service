@@ -1,0 +1,40 @@
+:root {
+  color-scheme: light;
+  --font-sans: "Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI",
+    sans-serif;
+  --color-navy-950: #06172e;
+  --color-navy-900: #0a1f3b;
+  --color-navy-800: #102a4f;
+  --color-blue-700: #174ea6;
+  --color-blue-600: #1f66dc;
+  --color-blue-500: #2f80ed;
+  --color-cyan-500: #1fb6c9;
+  --color-cyan-100: #dcf8fa;
+  --color-white: #ffffff;
+  --color-canvas: #f4f7fb;
+  --color-surface: #ffffff;
+  --color-surface-subtle: #f8fafc;
+  --color-border: #e4eaf2;
+  --color-border-strong: #d3dce8;
+  --color-text: #16243a;
+  --color-text-soft: #526176;
+  --color-text-muted: #7b899d;
+  --color-success: #13865e;
+  --color-success-soft: #e9f8f1;
+  --color-warning: #a66013;
+  --color-warning-soft: #fff7e7;
+  --color-danger: #c74444;
+  --color-danger-soft: #fff0f0;
+  --shadow-xs: 0 1px 2px rgb(10 31 59 / 4%);
+  --shadow-sm: 0 8px 24px rgb(10 31 59 / 6%);
+  --shadow-md: 0 18px 45px rgb(10 31 59 / 10%);
+  --shadow-blue: 0 14px 34px rgb(31 102 220 / 22%);
+  --radius-sm: 10px;
+  --radius-md: 16px;
+  --radius-lg: 22px;
+  --radius-xl: 30px;
+  --sidebar-width: 264px;
+  --content-max-width: 1480px;
+  --transition-fast: 160ms ease;
+  --transition-base: 240ms ease;
+}
