@@ -13,6 +13,7 @@ interface ChatSidebarProps {
   conversations: LocalChatHistoryItem[];
   currentConversationId: string | null;
   disabled: boolean;
+  isDemo: boolean;
   onNewConversation: () => void;
   onSelectConversation: (conversationId: string) => void;
   onDeleteConversation: (conversationId: string) => Promise<void>;
@@ -35,6 +36,7 @@ export function ChatSidebar({
   conversations,
   currentConversationId,
   disabled,
+  isDemo,
   onNewConversation,
   onSelectConversation,
   onDeleteConversation,
@@ -64,13 +66,19 @@ export function ChatSidebar({
           <MessageCircleMore size={17} aria-hidden="true" />
           <div>
             <strong>历史会话</strong>
-            <span>仅保存在当前浏览器</span>
+            <span>
+              {isDemo ? '仅保存在当前浏览器' : '本次学生会话内维护'}
+            </span>
           </div>
         </div>
 
         <div className="chat-history__list">
           {conversations.length === 0 ? (
-            <p>完成首次提问后会出现在这里。</p>
+            <p>
+              {isDemo
+                ? '完成首次提问后会出现在这里。'
+                : '首问成功后，当前学生会话的对话会出现在这里。'}
+            </p>
           ) : (
             conversations.map((conversation) => {
               const isCurrent =
@@ -141,8 +149,10 @@ export function ChatSidebar({
         <div className="quick-questions__heading">
           <MessageCircleMore size={18} aria-hidden="true" />
           <div>
-            <strong>状态测试问题</strong>
-            <span>覆盖 OpenAPI 回答状态</span>
+            <strong>{isDemo ? '状态测试问题' : '常见问题'}</strong>
+            <span>
+              {isDemo ? '覆盖 OpenAPI 回答状态' : '点击即可向本机知识库提问'}
+            </span>
           </div>
         </div>
         <div className="quick-questions__list">
@@ -163,7 +173,9 @@ export function ChatSidebar({
       <div className="quick-questions__note">
         <ShieldCheck size={16} aria-hidden="true" />
         <span>
-          全部回答和图片均由本地 Mock 生成，不发送聊天网络请求。
+          {isDemo
+            ? '全部回答、附件和图片均由本地 Mock 生成，不发送聊天网络请求。'
+            : '历史按当前学生令牌维护；刷新页面或令牌过期后需要重新提问。'}
         </span>
       </div>
     </aside>

@@ -1,11 +1,11 @@
 import { ArrowUpRight, Clock3, MapPin } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { guideCategoryLabels } from '../../data/serviceCategories';
-import type { CampusGuide } from '../../types';
+import type { CampusGuideSummary } from '../../types';
 import { StatusBadge } from '../common/StatusBadge';
 
 interface GuideCardProps {
-  guide: CampusGuide;
+  guide: CampusGuideSummary;
   featured?: boolean;
 }
 
@@ -30,14 +30,14 @@ export function GuideCard({ guide, featured = false }: GuideCardProps) {
             <MapPin size={15} aria-hidden="true" />
             办理地点
           </dt>
-          <dd>{guide.location}</dd>
+          <dd>{guide.location ?? '资料未说明'}</dd>
         </div>
         <div>
           <dt>
             <Clock3 size={15} aria-hidden="true" />
             办理时间
           </dt>
-          <dd>{guide.officeHours}</dd>
+          <dd>{guide.officeHours ?? '资料未说明'}</dd>
         </div>
       </dl>
       <Link className="guide-card__link" to={`/guides/${guide.id}`}>

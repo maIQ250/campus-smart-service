@@ -11,13 +11,16 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { chatResponseText } from '../api/chatAdapter';
+import { ApiHttpError } from '../api/errors';
 import { mockChatPrompts } from '../api/mockChatService';
 import { ChatComposer } from '../components/chat/ChatComposer';
 import { ChatResponseView } from '../components/chat/ChatResponseView';
 import { ChatSidebar } from '../components/chat/ChatSidebar';
 import { EmptyState } from '../components/common/EmptyState';
 import { PageHeader } from '../components/common/PageHeader';
+import { mockQuestions } from '../data/mockQuestions';
 import {
+  API_MODE,
   chatService,
   formatChatError,
 } from '../services/chatService';
@@ -30,17 +33,18 @@ import type {
   LocalChatHistoryItem,
 } from '../types/chatApi';
 
-const WELCOME_MESSAGE: ChatUiMessage = {
-  id: 'welcome',
-  role: 'assistant',
-  content:
-    '你好，我是校园服务助手。当前聊天按后端 OpenAPI 的会话、引用块和回答状态模型运行。\n\nMock 模式的资料均为示例大学虚构数据，不代表珠海科技学院的真实通知。',
-  timestamp: new Date().toISOString(),
-  isDemo: true,
-};
+const IS_DEMO = API_MODE === 'mock';
 
 function createWelcomeMessage(): ChatUiMessage {
-  return { ...WELCOME_MESSAGE, timestamp: new Date().toISOString() };
+  return {
+    id: 'welcome',
+    role: 'assistant',
+    content: IS_DEMO
+      ? '你好，我是校园服务助手。当前使用本地 Mock 演示数据，示例大学内容不代表珠海科技学院的真实通知。'
+      : '你好，我是校园服务助手。你可以询问校园办事、材料、地点和开放时间，回答会附带可核验来源。',
+    timestamp: new Date().toISOString(),
+    isDemo: IS_DEMO,
+  };
 }
 
 function mapHistoryToMessages(conversation: Conversation): ChatUiMessage[] {
@@ -57,19 +61,19 @@ function mapHistoryToMessages(conversation: Conversation): ChatUiMessage[] {
     messages.push(
       turn.answer
         ? {
-            id: turn.answer.request_id,
+            id: `answer-${turn.answer.request_id}-${turn.answer.message_id}`,
             role: 'assistant',
             content: chatResponseText(turn.answer),
             timestamp: turn.answer.answered_at,
             response: turn.answer,
-            isDemo: true,
+            isDemo: IS_DEMO,
           }
         : {
             id: `expired-${turn.message_id}`,
             role: 'assistant',
             content: '资料已更新，请重新提问。',
             timestamp: new Date().toISOString(),
-            isDemo: true,
+            isDemo: IS_DEMO,
           },
     );
   }
@@ -135,6 +139,22 @@ export function ChatPage() {
   }, []);
 
   useEffect(() => {
+    return chatService.onSessionInvalidated(() => {
+      requestControllerRef.current?.abort();
+      sendingRef.current = false;
+      setConversations([]);
+      setConversationId(null);
+      setMessages([createWelcomeMessage()]);
+      setActiveRequest(null);
+      setFailedRequest(null);
+      setIsSending(false);
+      setIsStopping(false);
+      setNotice('');
+      setRequestError('学生会话已失效，请重新提问。');
+    });
+  }, []);
+
+  useEffect(() => {
     messageEndRef.current?.scrollIntoView({
       behavior: messages.length > 1 ? 'smooth' : 'instant',
       block: 'end',
@@ -185,12 +205,12 @@ export function ChatPage() {
       setMessages((current) => [
         ...current,
         {
-          id: response.request_id,
+          id: `answer-${response.request_id}-${response.message_id}`,
           role: 'assistant',
           content: chatResponseText(response),
           timestamp: response.answered_at,
           response,
-          isDemo: true,
+          isDemo: IS_DEMO,
         },
       ]);
       setConversations(chatService.listConversations());
@@ -205,8 +225,13 @@ export function ChatPage() {
       } else if (
         !(error instanceof DOMException && error.name === 'AbortError')
       ) {
-        setRequestError(formatChatError(error));
-        setFailedRequest(request);
+        if (error instanceof ApiHttpError && error.status === 401) {
+          setRequestError('学生会话已过期，请重新提问。');
+          setFailedRequest(null);
+        } else {
+          setRequestError(formatChatError(error));
+          setFailedRequest(request);
+        }
       }
     } finally {
       sendingRef.current = false;
@@ -222,6 +247,10 @@ export function ChatPage() {
     const message = question.trim();
 
     if (!message || sendingRef.current) {
+      return;
+    }
+    if (message.length > 2000) {
+      setRequestError('问题内容不能超过 2000 个字符。');
       return;
     }
 
@@ -254,11 +283,26 @@ export function ChatPage() {
 
     try {
       const result = await chatService.cancel(request.message_id);
-      setNotice(
-        result.status === 'cancelled'
-          ? '本次生成已停止，未写入对话历史。'
-          : '后端表示本次回答已经完成，请重新读取当前会话历史。',
-      );
+      if (result.status === 'cancelled') {
+        setNotice('本次生成已停止，未写入对话历史。');
+      } else {
+        setNotice('后端表示本次回答已经完成，正在恢复结果。');
+        const recovery = () => {
+          if (request.conversation_id) {
+            void loadHistory(request.conversation_id);
+          } else {
+            void executeRequest(request, false);
+          }
+        };
+        const waitUntilIdle = () => {
+          if (sendingRef.current) {
+            window.setTimeout(waitUntilIdle, 50);
+          } else {
+            recovery();
+          }
+        };
+        window.setTimeout(waitUntilIdle, 0);
+      }
     } catch (error) {
       setRequestError(`停止请求失败：${formatChatError(error)}`);
     }
@@ -277,9 +321,19 @@ export function ChatPage() {
       const history = await chatService.history(targetConversationId);
       setConversationId(history.conversation_id);
       setMessages(mapHistoryToMessages(history));
+      setConversations(chatService.listConversations());
       setNotice('已重新读取并核验当前会话历史。');
     } catch (error) {
-      setRequestError(formatChatError(error));
+      if (error instanceof ApiHttpError && error.status === 404) {
+        chatService.forgetConversation(targetConversationId);
+        setConversations(chatService.listConversations());
+        if (targetConversationId === conversationId) {
+          resetLocalConversation();
+        }
+        setRequestError('该对话已经失效，已从历史列表中移除。');
+      } else {
+        setRequestError(formatChatError(error));
+      }
     } finally {
       setIsHistoryLoading(false);
     }
@@ -301,7 +355,13 @@ export function ChatPage() {
       }
       setNotice('所选对话已删除。');
     } catch (error) {
-      setRequestError(formatChatError(error));
+      if (error instanceof ApiHttpError && error.status === 404) {
+        chatService.forgetConversation(targetConversationId);
+        setConversations(chatService.listConversations());
+        setRequestError('该对话已经失效，已从历史列表中移除。');
+      } else {
+        setRequestError(formatChatError(error));
+      }
     } finally {
       setIsDeleting(false);
       setConfirmDelete(false);
@@ -318,6 +378,7 @@ export function ChatPage() {
 
     try {
       await chatService.endSession();
+      setConversations([]);
       const nextSession = await chatService.startSession();
       setHealth(await chatService.health());
       setConnectionError('');
@@ -329,6 +390,26 @@ export function ChatPage() {
       setRequestError(formatChatError(error));
     } finally {
       setIsResetting(false);
+    }
+  }
+
+  async function retryConnection() {
+    setIsInitializing(true);
+    setConnectionError('');
+    setRequestError('');
+
+    try {
+      const [healthResult] = await Promise.all([
+        chatService.health(),
+        chatService.startSession(),
+      ]);
+      setHealth(healthResult);
+      setConversations(chatService.listConversations());
+      setNotice('已重新连接校园知识库服务。');
+    } catch (error) {
+      setConnectionError(formatChatError(error));
+    } finally {
+      setIsInitializing(false);
     }
   }
 
@@ -361,20 +442,37 @@ export function ChatPage() {
     isHistoryLoading ||
     isResetting ||
     isDeleting;
-  const serviceLabel = isInitializing
-    ? '正在创建学生会话'
-    : connectionError
-      ? '后端未连接'
-      : health?.status === 'degraded'
-        ? '服务降级可用'
-        : '后端已连接';
+  const chatPrompts = IS_DEMO
+    ? mockChatPrompts
+    : mockQuestions.map((question) => question.question);
+  const serviceLabel = IS_DEMO
+    ? isInitializing
+      ? '正在准备本地 Mock'
+      : '本地 Mock 可用'
+    : isInitializing
+      ? '正在创建学生会话'
+      : connectionError
+        ? '后端未连接'
+        : health?.status === 'degraded'
+          ? '服务降级可用'
+          : '后端已连接';
+
+  function handleResourceInvalidated() {
+    if (conversationId && !sendingRef.current) {
+      void loadHistory(conversationId);
+    }
+  }
 
   return (
     <div className="chat-page">
       <PageHeader
         eyebrow="OpenAPI 会话与结构化回答"
         title="AI 智能问答"
-        description="按后端契约展示回答块、引用来源、追问选项、图片和降级状态。"
+        description={
+          IS_DEMO
+            ? '本地 Mock 覆盖会话、回答状态、引用、附件和图片交互。'
+            : '连接本机校园知识库，展示回答块、引用、附件、图片和降级状态。'
+        }
         action={
           <button
             className="button button--outline"
@@ -392,13 +490,22 @@ export function ChatPage() {
         }
       />
 
-      <div className="demo-banner">
-        <ShieldAlert size={19} aria-hidden="true" />
+      <div className={`demo-banner${IS_DEMO ? '' : ' demo-banner--live'}`}>
+        {IS_DEMO ? (
+          <ShieldAlert size={19} aria-hidden="true" />
+        ) : (
+          <ShieldCheck size={19} aria-hidden="true" />
+        )}
         <div>
-          <strong>当前为前端演示模式，尚未连接真实 AI 服务。</strong>
+          <strong>
+            {IS_DEMO
+              ? '当前为前端演示模式，尚未连接真实 AI 服务。'
+              : '当前为本机后端联调模式，页面只连接配置的校园知识库服务。'}
+          </strong>
           <span>
-            演示数据 · 非珠海科技学院官方办事信息。所有交互和图片均在本地
-            Mock 中完成。
+            {IS_DEMO
+              ? '演示数据 · 非珠海科技学院官方办事信息。所有交互和图片均在本地 Mock 中完成。'
+              : '模型密钥和数据库口令仅由后端读取，浏览器只持有短期学生会话令牌。'}
           </span>
         </div>
       </div>
@@ -407,15 +514,19 @@ export function ChatPage() {
         <div className="chat-connection-error" role="alert">
           <ShieldAlert size={17} aria-hidden="true" />
           <span>{connectionError}</span>
+          <button type="button" onClick={() => void retryConnection()}>
+            重新连接
+          </button>
         </div>
       )}
 
       <div className="chat-layout">
         <ChatSidebar
-          prompts={mockChatPrompts}
+          prompts={chatPrompts}
           conversations={conversations}
           currentConversationId={conversationId}
           disabled={isBusy}
+          isDemo={IS_DEMO}
           onNewConversation={startNewConversation}
           onSelectConversation={(id) => void loadHistory(id)}
           onDeleteConversation={deleteConversation}
@@ -436,7 +547,9 @@ export function ChatPage() {
                 </span>
               </div>
             </div>
-            <span className="chat-panel__mode">LOCAL MOCK</span>
+            <span className="chat-panel__mode">
+              {IS_DEMO ? 'LOCAL MOCK' : 'LIVE'}
+            </span>
           </div>
 
           <div className="chat-session-bar">
@@ -521,6 +634,7 @@ export function ChatPage() {
                       isDemo={Boolean(message.isDemo)}
                       optionsDisabled={isBusy}
                       onOptionSelect={sendQuestion}
+                      onResourceInvalidated={handleResourceInvalidated}
                     />
                   ) : (
                     <div className="chat-message__content">
@@ -590,6 +704,7 @@ export function ChatPage() {
             disabled={isBusy}
             isSending={isSending}
             isStopping={isStopping}
+            isDemo={IS_DEMO}
             onInputChange={setInput}
             onSend={sendQuestion}
             onStop={() => void stopGeneration()}

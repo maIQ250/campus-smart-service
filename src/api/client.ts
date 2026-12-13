@@ -4,12 +4,20 @@ import type { ApiError, ApiMode } from '../types/chatApi';
 export { ApiHttpError, ApiNetworkError } from './errors';
 
 export const API_V1_PREFIX = '/api/v1';
-export const CHAT_API_MODE: ApiMode =
-  import.meta.env.VITE_API_MODE === 'live' ? 'live' : 'mock';
+const configuredMode = import.meta.env.VITE_API_MODE?.trim();
+export const API_MODE: ApiMode =
+  configuredMode === 'live' || configuredMode === 'mock'
+    ? configuredMode
+    : import.meta.env.DEV
+      ? 'live'
+      : 'mock';
+export const CHAT_API_MODE = API_MODE;
 
 function resolveApiOrigin(): string {
   const configured = import.meta.env.VITE_CAMPUS_API_BASE_URL?.trim();
-  const fallback = 'http://127.0.0.1:8000';
+  const fallback = import.meta.env.DEV
+    ? 'http://127.0.0.1:8000'
+    : window.location.origin;
 
   try {
     return new URL(configured || fallback, window.location.origin).origin;

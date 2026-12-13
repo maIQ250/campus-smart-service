@@ -1,36 +1,38 @@
-export type GuideStatus = 'verified' | 'needs-review';
+import type { ApiGuideCategory } from './guideApi';
 
-export type GuideCategory =
-  | 'academic'
-  | 'library'
-  | 'campus-life'
-  | 'activities'
-  | 'new-student';
+export type GuideStatus = 'verified' | 'needs-review';
+export type GuideCategory = ApiGuideCategory;
 
 export type ServiceCategoryId = GuideCategory;
 
 export interface SourceReference {
   title: string;
-  url: string;
-  updatedAt: string;
+  url: string | null;
+  updatedAt: string | null;
+  section?: string | null;
+  lineStart?: number | null;
+  lineEnd?: number | null;
 }
 
-export interface CampusGuide {
+export interface CampusGuideSummary {
   id: string;
   title: string;
   category: GuideCategory;
   summary: string;
+  location: string | null;
+  officeHours: string | null;
+  status: GuideStatus;
+}
+
+export interface CampusGuide extends CampusGuideSummary {
   materials: string[];
   steps: string[];
-  location: string;
-  officeHours: string;
-  contact: string;
+  contact: string | null;
   sourceName: string;
-  sourceUrl: string;
-  lastVerifiedAt: string;
-  status: GuideStatus;
-  sourceReferences?: SourceReference[];
-  tags?: string[];
+  sourceUrl: string | null;
+  lastVerifiedAt: string | null;
+  sourceReferences: SourceReference[];
+  tags: string[];
 }
 
 export interface ServiceCategory {
@@ -62,6 +64,14 @@ export interface QuickQuestion {
 export interface GuideFilters {
   keyword?: string;
   category?: GuideCategory;
+  limit?: number;
+  offset?: number;
+}
+
+export interface GuideListResponse extends ApiResponse<CampusGuideSummary[]> {
+  total: number;
+  limit: number;
+  offset: number;
 }
 
 export interface AIAnswer {
@@ -80,10 +90,18 @@ export interface FeedbackFormData {
   contact: string;
 }
 
-export interface FeedbackSubmission extends FeedbackFormData {
+export interface FeedbackRequest extends Omit<FeedbackFormData, 'contact'> {
+  submissionId: string;
+  contact: string | null;
+  guideId?: string | null;
+}
+
+export interface FeedbackReceipt {
   id: string;
   submittedAt: string;
 }
+
+export interface FeedbackSubmission extends FeedbackRequest, FeedbackReceipt {}
 
 export interface ApiResponse<T> {
   success: boolean;

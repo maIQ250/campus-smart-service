@@ -11,6 +11,7 @@ interface ChatComposerProps {
   disabled: boolean;
   isSending: boolean;
   isStopping: boolean;
+  isDemo: boolean;
   onInputChange: (value: string) => void;
   onSend: (message: string) => void;
   onStop: () => void;
@@ -22,6 +23,7 @@ export function ChatComposer({
   disabled,
   isSending,
   isStopping,
+  isDemo,
   onInputChange,
   onSend,
   onStop,
@@ -67,11 +69,16 @@ export function ChatComposer({
           id="chat-input"
           ref={inputRef}
           rows={2}
+          maxLength={2000}
           value={input}
           disabled={disabled || isSending}
           onChange={(event) => onInputChange(event.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder="例如：校园卡丢了，去哪里补办？"
+          placeholder={
+            isDemo
+              ? '例如：校园卡丢了，去哪里补办？'
+              : '请输入校园办事问题，避免填写敏感个人信息'
+          }
         />
         <button
           className="chat-send"
@@ -82,7 +89,10 @@ export function ChatComposer({
           <ArrowUp size={19} aria-hidden="true" />
         </button>
       </form>
-      <p>Enter 发送 · Shift + Enter 换行 · 当前完全使用本地 Mock</p>
+      <p>
+        Enter 发送 · Shift + Enter 换行 ·{' '}
+        {isDemo ? '当前使用本地 Mock' : '当前连接本机后端'}
+      </p>
     </div>
   );
 }

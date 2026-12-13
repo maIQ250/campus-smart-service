@@ -17,6 +17,8 @@ import type {
 
 const HISTORY_STORAGE_KEY = 'campus-chat-mock-history-v1';
 const SESSION_DURATION_MS = 2 * 60 * 60 * 1000;
+const CHAT_ATTACHMENT_PATH =
+  /^\/api\/v1\/chat\/[0-9a-f-]+\/attachments\/[0-9a-f-]+$/i;
 
 interface StoredConversation extends Conversation {
   created_at: string;
@@ -35,6 +37,7 @@ export const mockChatPrompts = [
   '显示一下来源冲突的情况',
   '显示没有可靠依据的情况',
   '显示仅提供原文的降级情况',
+  '显示本地手册来源与空链接',
   '模拟长时间回答，用于测试停止',
   '模拟请求失败',
   '模拟 503 服务不可用',
@@ -146,6 +149,32 @@ function createDemoImageSvg(): Blob {
   return new Blob([svg], { type: 'image/svg+xml' });
 }
 
+function createDemoAttachmentPdf(): Blob {
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>',
+    '<< /Length 98 >>\nstream\nBT /F1 18 Tf 70 760 Td (Campus Smart Service Mock Attachment) Tj ET\nendstream',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+  ];
+  let pdf = '%PDF-1.4\n';
+  const offsets = [0];
+
+  objects.forEach((object, index) => {
+    offsets.push(pdf.length);
+    pdf += `${index + 1} 0 obj\n${object}\nendobj\n`;
+  });
+
+  const xrefOffset = pdf.length;
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (const offset of offsets.slice(1)) {
+    pdf += `${String(offset).padStart(10, '0')} 00000 n \n`;
+  }
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`;
+
+  return new Blob([pdf], { type: 'application/pdf' });
+}
+
 interface PendingRequest {
   cancel: () => void;
 }
@@ -156,6 +185,7 @@ export class MockChatService {
   private sessionActive = false;
   private sessionExpiresAt = '';
   private pending = new Map<string, PendingRequest>();
+  private invalidationListeners = new Set<() => void>();
 
   async health(): Promise<Health> {
     await this.delay('health', 220);
@@ -189,6 +219,12 @@ export class MockChatService {
       request.cancel();
     }
     this.pending.clear();
+    try {
+      window.localStorage.removeItem(HISTORY_STORAGE_KEY);
+    } catch {
+      // The current in-memory list is still cleared below.
+    }
+    this.notifyInvalidated();
   }
 
   listConversations(): LocalChatHistoryItem[] {
@@ -256,6 +292,26 @@ export class MockChatService {
       input,
       conversationId,
     );
+    if (
+      input.message.includes('手册') &&
+      response.sources.length > 0
+    ) {
+      response.sources = response.sources.map((source, index) => ({
+        ...source,
+        source_type: 'markdown',
+        url: null,
+        section: '第三章 · 校园卡办理',
+        line_start: 12 + index * 10,
+        line_end: 18 + index * 10,
+        citations: [
+          {
+            code: 'S1',
+            label: '手册附件下载说明',
+            url: 'https://example.org/handbook',
+          },
+        ],
+      }));
+    }
     const history = readHistoryStore();
     const existing = history.find(
       (conversation) => conversation.conversation_id === conversationId,
@@ -337,6 +393,29 @@ export class MockChatService {
     return createDemoImageSvg();
   }
 
+  async download(path: string, signal?: AbortSignal): Promise<Blob> {
+    if (!CHAT_ATTACHMENT_PATH.test(path)) {
+      throw new Error('本地 Mock 收到了无效附件路径');
+    }
+    await this.delay(`attachment-${crypto.randomUUID()}`, 260, signal);
+    return createDemoAttachmentPdf();
+  }
+
+  forgetConversation(conversationId: string): void {
+    writeHistoryStore(
+      readHistoryStore().filter(
+        (conversation) => conversation.conversation_id !== conversationId,
+      ),
+    );
+  }
+
+  onSessionInvalidated(listener: () => void): () => void {
+    this.invalidationListeners.add(listener);
+    return () => {
+      this.invalidationListeners.delete(listener);
+    };
+  }
+
   private delay(
     key: string,
     duration: number,
@@ -382,5 +461,11 @@ export class MockChatService {
       }
       signal?.addEventListener('abort', handleAbort, { once: true });
     });
+  }
+
+  private notifyInvalidated(): void {
+    for (const listener of this.invalidationListeners) {
+      listener();
+    }
   }
 }

@@ -35,6 +35,63 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/guides": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 按关键词和分类查询当前公开指南
+         * @description 匹配标题、摘要、分类名、标签、材料、步骤和别名。标题命中优先，再按推荐顺序、发布时间倒序和 id 排序。
+         */
+        get: operations["listGuides"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/guides/{guide_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查看稳定标识指向的当前有效指南 */
+        get: operations["getGuide"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 提交反馈并获取收件回执
+         * @description 正文和联系方式先去首尾空白，空联系方式视为 null。网络重试复用原 UUID 和请求体。
+         */
+        post: operations["submitFeedback"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/chat": {
         parameters: {
             query?: never;
@@ -99,6 +156,23 @@ export interface paths {
         };
         /** 按会话和有效引用取图 */
         get: operations["getChatImage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/chat/{conversation_id}/attachments/{attachment_ref_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 按会话和当前有效引用下载附件 */
+        get: operations["downloadAttachment"];
         put?: never;
         post?: never;
         delete?: never;
@@ -409,6 +483,69 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @enum {string} */
+        GuideCategory: "academic" | "library" | "campus-life" | "activities" | "new-student";
+        GuideSummary: {
+            id: string;
+            title: string;
+            category: components["schemas"]["GuideCategory"];
+            summary: string;
+            location: string | null;
+            office_hours: string | null;
+            /** @enum {string} */
+            status: "needs-review" | "verified";
+        };
+        GuidePage: {
+            items: components["schemas"]["GuideSummary"][];
+            total: number;
+            limit: number;
+            offset: number;
+        };
+        GuideSource: {
+            title: string;
+            url: string | null;
+            /** Format: date */
+            updated_at: string | null;
+            section?: string | null;
+            line_start?: number | null;
+            line_end?: number | null;
+        };
+        GuideDetail: {
+            id: string;
+            title: string;
+            category: components["schemas"]["GuideCategory"];
+            summary: string;
+            location: string | null;
+            office_hours: string | null;
+            /** @enum {string} */
+            status: "needs-review" | "verified";
+            /** @description 空数组表示资料未说明 */
+            materials: string[];
+            steps: string[];
+            contact: string | null;
+            source_name: string;
+            source_url: string | null;
+            /** Format: date */
+            last_verified_at: string | null;
+            source_references: components["schemas"]["GuideSource"][];
+            tags: string[];
+        };
+        FeedbackRequest: {
+            /** Format: uuid */
+            submission_id: string;
+            /** @enum {string} */
+            type: "content-issue" | "feature-suggestion" | "experience";
+            satisfaction: number;
+            content: string;
+            contact?: string | null;
+            guide_id?: string | null;
+        };
+        FeedbackReceipt: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            submitted_at: string;
+        };
         ApiError: {
             /** Format: uuid */
             request_id: string;
@@ -450,6 +587,9 @@ export interface components {
             image_ref_ids: string[];
         };
         Source: {
+            line_start?: number | null;
+            line_end?: number | null;
+            citations?: components["schemas"]["HandbookReference"][];
             id: string;
             /** Format: uuid */
             document_id: string;
@@ -459,11 +599,11 @@ export interface components {
             chunk_id: string;
             title: string;
             /** @enum {string} */
-            source_type: "website" | "wechat";
+            source_type: "website" | "wechat" | "markdown";
             publisher: string;
             department: string;
             /** Format: uri */
-            url: string;
+            url: string | null;
             /** Format: date */
             published_at: string | null;
             /** Format: date-time */
@@ -488,6 +628,13 @@ export interface components {
             thumbnail_url: string;
             full_url: string;
         };
+        ChatAttachment: {
+            /** Format: uuid */
+            attachment_ref_id: string;
+            source_id: string;
+            filename: string;
+            download_url: string;
+        };
         ChatResponse: {
             /** Format: uuid */
             request_id: string;
@@ -502,6 +649,7 @@ export interface components {
             blocks: components["schemas"]["AnswerBlock"][];
             sources: components["schemas"]["Source"][];
             images: components["schemas"]["ChatImage"][];
+            attachments?: components["schemas"]["ChatAttachment"][];
             options: string[];
             warnings: string[];
         };
@@ -534,11 +682,11 @@ export interface components {
             document_id: string;
             title: string;
             /** @enum {string} */
-            source_type: "website" | "wechat";
+            source_type: "website" | "wechat" | "markdown";
             publisher: string;
             department: string;
             /** Format: uri */
-            url: string;
+            url: string | null;
             category_code: string | null;
             /** Format: uuid */
             latest_version_id: string;
@@ -590,6 +738,9 @@ export interface components {
             region?: number[] | null;
         };
         Chunk: {
+            line_start?: number | null;
+            line_end?: number | null;
+            citations?: components["schemas"]["HandbookReference"][];
             text: string;
             /** @enum {string} */
             evidence_type: "source_text" | "image_transcript";
@@ -603,6 +754,8 @@ export interface components {
             images?: components["schemas"]["ImageLink"][];
         };
         DraftImage: {
+            /** @default false */
+            allow_external: boolean;
             position: number;
             origin: string;
             /** Format: uuid */
@@ -670,11 +823,11 @@ export interface components {
             /** @enum {string} */
             state: "draft" | "approved" | "published" | "archived" | "discarded";
             /** @enum {string} */
-            source_type: "website" | "wechat";
+            source_type: "website" | "wechat" | "markdown";
             publisher: string;
             department: string;
             /** Format: uri */
-            url: string;
+            url: string | null;
             draft: components["schemas"]["Draft"];
         };
         Revision: {
@@ -781,7 +934,16 @@ export interface components {
             thumbnail_url: string;
             full_url: string;
         };
+        HandbookReference: {
+            code: string;
+            label: string;
+            /** Format: uri */
+            url: string;
+        };
         SearchHit: {
+            line_start?: number | null;
+            line_end?: number | null;
+            citations?: components["schemas"]["HandbookReference"][];
             rank: number;
             /** Format: uuid */
             document_id: string;
@@ -791,11 +953,11 @@ export interface components {
             chunk_id: string;
             title: string;
             /** @enum {string} */
-            source_type: "website" | "wechat";
+            source_type: "website" | "wechat" | "markdown";
             publisher: string;
             department: string;
             /** Format: uri */
-            url: string;
+            url: string | null;
             /** Format: date */
             published_at: string | null;
             /** Format: date-time */
@@ -827,7 +989,7 @@ export interface components {
                 /** Format: uuid */
                 chunk_id: string;
                 /** Format: uri */
-                url: string;
+                url: string | null;
                 publisher: string;
             }[];
             images: components["schemas"]["ResultImage"][];
@@ -838,7 +1000,7 @@ export interface components {
             /** @enum {string} */
             status: "ok" | "no_match";
             /** @enum {string} */
-            mode: "hybrid" | "keyword_only";
+            mode: "vector_only" | "hybrid" | "keyword_only";
             warnings: string[];
             results: components["schemas"]["SearchHit"][];
         };
@@ -993,6 +1155,108 @@ export interface operations {
             503: components["responses"]["Error503"];
         };
     };
+    listGuides: {
+        parameters: {
+            query?: {
+                /** @description 去首尾空白后最多 100 字符，空字符串不筛选 */
+                keyword?: string;
+                category?: components["schemas"]["GuideCategory"];
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 超出末页时保留筛选后的总数 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuidePage"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    getGuide: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                guide_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuideDetail"];
+                };
+            };
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    submitFeedback: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeedbackRequest"];
+            };
+        };
+        responses: {
+            /** @description 重试成功，返回原回执 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedbackReceipt"];
+                };
+            };
+            /** @description 首次收件 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedbackReceipt"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            /** @description 同一编号用于不同反馈 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            503: components["responses"]["Error503"];
+        };
+    };
     sendMessage: {
         parameters: {
             query?: never;
@@ -1136,6 +1400,36 @@ export interface operations {
                     "image/png": Blob;
                     "image/jpeg": Blob;
                     "image/webp": Blob;
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    downloadAttachment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversation_id: string;
+                attachment_ref_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 附件原始字节 */
+            200: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    "Content-Disposition"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": Blob;
                 };
             };
             400: components["responses"]["Error400"];

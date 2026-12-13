@@ -1,4 +1,5 @@
 import type {
+  ChatAttachment,
   ChatImage,
   ChatResponse,
   ChatStatus,
@@ -20,6 +21,7 @@ export interface ChatDisplayModel {
   status: StatusDisplay;
   sources: DisplaySource[];
   images: ChatImage[];
+  attachments: ChatAttachment[];
   warnings: string[];
 }
 
@@ -95,11 +97,16 @@ export function createChatDisplayModel(
         block.source_ids.includes(image.source_id),
     ),
   );
+  const citedSourceIds = new Set(sources.map((entry) => entry.source.id));
+  const referencedAttachments = (response.attachments ?? []).filter(
+    (attachment) => citedSourceIds.has(attachment.source_id),
+  );
 
   return {
     status: statusContent[response.status],
     sources,
     images: referencedImages,
+    attachments: referencedAttachments,
     warnings: response.warnings
       .filter((warning) => warning in warningLabels)
       .map((warning) => warningLabels[warning]),
@@ -116,7 +123,12 @@ export function getCitationNumber(
   );
 }
 
-export function getSafeHttpUrl(value: string): string | null {
+export function getSafeHttpUrl(
+  value: string | null | undefined,
+): string | null {
+  if (!value) {
+    return null;
+  }
   try {
     const parsed = new URL(value);
     return parsed.protocol === 'http:' || parsed.protocol === 'https:'

@@ -1,12 +1,17 @@
 import { guideCategoryLabels } from '../data/serviceCategories';
 import { mockGuides } from '../data/mockGuides';
+import { feedbackConflict } from './../api/contract/fixtures';
+import { ApiHttpError } from '../api/errors';
 import type {
   AIAnswer,
   ApiResponse,
   CampusGuide,
-  FeedbackFormData,
+  CampusGuideSummary,
+  FeedbackReceipt,
+  FeedbackRequest,
   FeedbackSubmission,
   GuideFilters,
+  GuideListResponse,
 } from '../types';
 
 const FEEDBACK_STORAGE_KEY = 'campus-service-demo-feedback';
@@ -43,6 +48,34 @@ function filterGuideList(filters: GuideFilters): CampusGuide[] {
 
     return categoryMatches && keywordMatches;
   });
+}
+
+function toGuideSummary(guide: CampusGuide): CampusGuideSummary {
+  return {
+    id: guide.id,
+    title: guide.title,
+    category: guide.category,
+    summary: guide.summary,
+    location: guide.location,
+    officeHours: guide.officeHours,
+    status: guide.status,
+  };
+}
+
+function createGuidePage(filters: GuideFilters): GuideListResponse {
+  const filtered = filterGuideList(filters);
+  const limit = Math.min(Math.max(filters.limit ?? 20, 1), 100);
+  const offset = Math.max(filters.offset ?? 0, 0);
+
+  return {
+    success: true,
+    data: filtered
+      .slice(offset, offset + limit)
+      .map(toGuideSummary),
+    total: filtered.length,
+    limit,
+    offset,
+  };
 }
 
 function scoreGuide(question: string, guide: CampusGuide): number {
@@ -119,19 +152,20 @@ function readFeedback(): FeedbackSubmission[] {
 
   try {
     const parsed: unknown = JSON.parse(stored);
-    return Array.isArray(parsed) ? (parsed as FeedbackSubmission[]) : [];
+    return Array.isArray(parsed)
+      ? (parsed as FeedbackSubmission[]).filter(
+          (item) => typeof item.submissionId === 'string',
+        )
+      : [];
   } catch {
     return [];
   }
 }
 
 export const mockCampusApi = {
-  async getGuides(filters: GuideFilters = {}): Promise<ApiResponse<CampusGuide[]>> {
+  async getGuides(filters: GuideFilters = {}): Promise<GuideListResponse> {
     await delay();
-    return {
-      success: true,
-      data: filterGuideList(filters),
-    };
+    return createGuidePage(filters);
   },
 
   async getGuideById(id: string): Promise<ApiResponse<CampusGuide | null>> {
@@ -159,15 +193,41 @@ export const mockCampusApi = {
   },
 
   async submitFeedback(
-    feedback: FeedbackFormData,
-  ): Promise<ApiResponse<FeedbackSubmission>> {
+    request: FeedbackRequest,
+  ): Promise<ApiResponse<FeedbackReceipt>> {
     await delay(650);
+    const previous = readFeedback();
+    const existing = previous.find(
+      (item) => item.submissionId === request.submissionId,
+    );
+
+    if (existing) {
+      const isSame =
+        existing.type === request.type &&
+        existing.satisfaction === request.satisfaction &&
+        existing.content === request.content &&
+        existing.contact === request.contact &&
+        existing.guideId === request.guideId;
+
+      if (!isSame) {
+        throw new ApiHttpError(409, {
+          ...feedbackConflict,
+          request_id: crypto.randomUUID(),
+        });
+      }
+
+      return {
+        success: true,
+        data: { id: existing.id, submittedAt: existing.submittedAt },
+        message: '已返回原提交回执。',
+      };
+    }
+
     const submission: FeedbackSubmission = {
-      ...feedback,
+      ...request,
       id: crypto.randomUUID(),
       submittedAt: new Date().toISOString(),
     };
-    const previous = readFeedback();
     window.localStorage.setItem(
       FEEDBACK_STORAGE_KEY,
       JSON.stringify([submission, ...previous]),
@@ -175,7 +235,7 @@ export const mockCampusApi = {
 
     return {
       success: true,
-      data: submission,
+      data: { id: submission.id, submittedAt: submission.submittedAt },
       message: '反馈已在本地保存。',
     };
   },

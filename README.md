@@ -4,16 +4,17 @@
 
 GitHub 仓库：`maIQ250/campus-smart-service`
 
-本项目面向珠海科技学院学生，尝试将分散的校园办事信息整理为统一入口，并通过前端演示问答帮助学生快速定位办事指南。当前仓库只包含前端，不包含真实后端、数据库或大模型接入。
+本项目面向珠海科技学院学生，尝试将分散的校园办事信息整理为统一入口，并通过前端问答帮助学生快速定位办事指南。仓库只包含前端；本机联调时连接队友的 FastAPI 服务，静态演示构建继续使用 Mock。
 
 ## 当前状态
 
 - React + TypeScript + Vite 前端已完成。
 - 首页、AI 问答、办事指南、办事详情、服务分类和意见反馈均已实现。
 - 搜索、分类筛选、连续对话、来源展示、表单校验和本地提交均可交互。
-- 当前没有工作区校园资料，所有办事指南均为明确标注的前端演示数据，事项字段统一标记为“待核实”。
-- AI 问答已按后端 OpenAPI 的会话、引用块和回答状态模型完成前端适配；当前默认使用明确标注的 Mock 数据。
-- 意见反馈只保存在浏览器 `localStorage`，不会上传。
+- Mock 模式下的办事指南继续明确标注为演示数据；Live 模式从本机校园知识库读取当前公开指南。
+- 首页、指南、聊天和反馈已按后端 OpenAPI `v1.0.0-rc.3` 完成 Live/Mock 适配，并共享同一学生会话。
+- Vite 开发环境默认连接本机 Live 后端；未配置模式的静态生产构建默认使用 Mock。
+- Mock 反馈保存在浏览器 `localStorage`；Live 模式收到后端回执后才显示成功。
 
 > 校务信息请始终以学校官方最新通知为准。在补充可靠来源前，请勿将本项目内容作为实际办事依据。
 
@@ -108,36 +109,64 @@ GitHub 的 **Settings → Pages → Source** 选择 **GitHub Actions** 后，向
 4. 展开每一步可查看依赖安装、类型检查、构建和 Pages 发布日志。
 5. 成功后，Deployment 页面会提供实际网站地址；失败时先查看红色步骤的完整日志。
 
-当前 `.env.example` 默认使用本地模拟数据，GitHub Pages 部署不需要配置 API Key 或真实环境变量：
+GitHub Pages 是没有本机 FastAPI 的静态环境，因此公开部署应显式使用 Mock：
 
 ```env
 VITE_API_MODE=mock
 VITE_CAMPUS_API_BASE_URL=http://127.0.0.1:8000
 ```
 
-未来接入真实后端时，再通过 GitHub Actions Secrets 或构建环境变量提供非敏感配置。不要把 API Key、Token、数据库密码写成 `VITE_` 变量，因为它们会进入公开的前端构建产物。
+也可以在构建时设置同名环境变量。不要把 API Key、Token、数据库密码写成 `VITE_` 变量，因为它们会进入公开的前端构建产物。
 
 ## 环境变量
 
-复制 `.env.example` 为 `.env` 后按需调整：
+复制 `.env.example` 为 `.env.local` 后进行本机覆盖：
 
 ```env
-VITE_API_MODE=mock
+VITE_API_MODE=live
 VITE_CAMPUS_API_BASE_URL=http://127.0.0.1:8000
 ```
 
-- 当前聊天服务强制使用本地 Mock；即使把 `VITE_API_MODE` 改为 `live`，本版本也不会发出聊天网络请求。
-- `VITE_API_MODE` 和 `VITE_CAMPUS_API_BASE_URL` 仅作为未来真实适配的配置预留。
+- `VITE_API_MODE=live`：连接本机 FastAPI。
+- `VITE_API_MODE=mock`：使用纯本地演示服务。
+- 未配置时，`npm run dev` 默认 `live`，生产构建默认 `mock`，避免 GitHub Pages 公开页面意外请求访客本机。
+- 修改 Vite 环境变量后需要重启开发服务器；静态构建需要重新构建。
 - 不要在 `VITE_` 变量中放置 API Key、模型密钥、数据库密码等秘密信息；所有 `VITE_` 变量都会进入前端构建产物。
 
-当前没有真实后端，也不会发送学生会话、聊天、历史、停止或图片网络请求。
+Live 模式下浏览器只请求配置的 `/api/v1` 学生端路由，学生令牌只保存在内存。后端不可用时显示连接错误，不自动回退 Mock。
+
+### 本机 Live 联调
+
+后端在后端仓库根目录启动：
+
+```powershell
+.\.venv\Scripts\python.exe -m campus_db.api --demo
+```
+
+前端复制 `.env.example` 为 `.env.local`，确认：
+
+```env
+VITE_API_MODE=live
+VITE_CAMPUS_API_BASE_URL=http://127.0.0.1:8000
+```
+
+然后运行：
+
+```powershell
+npm.cmd ci
+npm.cmd run dev -- --host 127.0.0.1 --port 5173 --strictPort
+```
+
+打开页面后，浏览器 Network 面板应看到发往 `/api/v1/health`、`/api/v1/session`、`/api/v1/guides`、`/api/v1/chat` 和 `/api/v1/feedback` 的本机请求。五个页面共用同一个短期学生令牌，模型密钥始终只由后端读取。
 
 ## OpenAPI 契约同步
 
 - 源仓库：`yu-isnot-work/campus-kb`
 - OpenAPI：`docs/api/openapi.yaml`
-- 采用提交：`707249c5ae102f91acd5728790d842faf14ebcdf`
-- 同步日期：2026-12-13
+- 分支：`backend`
+- 采用提交：`f97370bbf8c87821a39f95cdcd6cff1ca6fb15a9`
+- 同步日期：2026-12-14
+- API 版本：`v1.0.0-rc.3`
 
 生成文件位于 [src/api/contract](src/api/contract/)：
 
@@ -176,7 +205,7 @@ src/
 ├── services/
 │   ├── campusService.ts # 页面统一调用的服务边界
 │   ├── mockCampusApi.ts # 指南与反馈本地模拟
-│   └── chatService.ts   # 当前强制本地 Mock 的聊天服务
+│   └── chatService.ts   # Live/Mock 聊天服务
 ├── styles/
 │   ├── variables.css
 │   ├── global.css
@@ -198,7 +227,7 @@ src/
 6. 运行 `npm run typecheck` 和 `npm run build`。
 7. 在 [docs/source-inventory.md](docs/source-inventory.md) 中同步登记资料来源或待核实项。
 
-未来接入后端后，页面继续调用 `src/services/campusService.ts`，数据可以迁移到 API，无需重写页面组件。
+页面通过 `src/services/campusService.ts` 获取指南；Live 模式由 `src/api/guideAdapter.ts` 映射后端字段。
 
 ## 数据真实性约定
 
@@ -214,27 +243,32 @@ src/
 
 - 首页搜索跳转办事指南并携带关键词。
 - 五个校园服务分类由 `serviceCategories.ts` 数据驱动。
-- 办事指南支持关键字搜索、分类筛选、URL 查询参数和空结果提示。
-- 办事详情支持刷新访问，并展示材料、流程、地点、时间、联系方式、来源和核实时间。
-- AI 问答支持学生会话、连续追问、结构化回答块、引用来源、鉴权图片、追问选项、五种回答状态、停止生成、历史复核、删除对话和网络错误重试。
-- 意见反馈支持反馈类型、满意度、内容长度与必填项校验，成功后显示本地提交结果。
+- 办事指南支持后端分页、关键字搜索、分类筛选、URL 查询参数、加载更多和过期请求取消。
+- 办事详情支持直接刷新、错误重试、空字段提示、补充来源和返回聊天/关联反馈。
+- AI 问答支持 Live/Mock 切换、学生会话、对话内历史列表、连续追问、结构化回答块、手册引用、鉴权图片和附件、追问选项、五种回答状态、停止生成、历史复核、删除对话和网络错误重试。
+- 意见反馈支持指南关联、Unicode 长度校验、提交回执和同一 `submission_id` 的幂等重试。
 - 桌面端使用左侧导航，移动端使用抽屉导航。
 - 未知路由显示 404 页面。
 
 ## 当前模拟能力
 
-- 办事指南列表与详情：来自 `mockGuides.ts`。
+- Mock 办事指南列表与详情：来自 `mockGuides.ts`，返回与 Live 一致的分页结构。
 - 问答内容：按 OpenAPI 示例模拟 `answered`、`clarify`、`conflict`、`no_evidence`、`evidence_only` 五种状态。
 - 问答图片：通过模拟的带鉴权图片路径读取，并生成只用于 UI 测试的示例图。
-- 反馈提交：写入当前浏览器 `localStorage`，键名为 `campus-service-demo-feedback`。
+- 问答附件：使用本地生成的演示 PDF，不请求虚构服务器地址。
+- Mock 反馈提交：写入当前浏览器 `localStorage`，支持相同提交编号返回原回执。
 - 网络延迟：模拟服务加入短延时，用于演示加载状态。
 
-## 需要后端接入的能力
+## 后端协作状态
 
-- 校园指南的增删改查与真实搜索。
+- 学生端健康检查、共享会话、指南分页/详情、反馈、问答、停止、历史、图片和附件接口已按后端 OpenAPI 接入。
+- 后端启动、模型配置和数据库密钥均由后端同学维护。
+- 真实问答效果、模型响应和本机数据库仍需在 backend 分支联调验收。
+
+## 尚需扩展的能力
+
 - 经审核的资料来源、更新时间和版本记录。
-- 真实 AI 问答、检索增强与引用来源。
-- 用户反馈落库、状态跟踪与回复。
+- 反馈处理状态跟踪与回复。
 - 登录、权限、审计和隐私保护。
 
 接口约定见 [docs/api-contract.md](docs/api-contract.md)。
@@ -249,6 +283,7 @@ src/
 ## 已知限制
 
 - 尚无学校官方资料，因此没有可视为真实的办事信息。
-- 未接入真实后端、数据库、登录系统或大模型。
-- 反馈只保存在本机当前浏览器中，清理站点数据后会丢失。
+- 公开 GitHub Pages 默认使用 Mock；真实后端只用于本机联调。
+- 真实指南内容、真实数据库反馈和模型回答仍需在 backend 分支演示库及真库中复验。
+- Mock 反馈只保存在本机当前浏览器中，清理站点数据后会丢失。
 - 首页视觉由原生 CSS 构建，没有使用真实学校照片或官方标识。

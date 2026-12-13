@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - frontend
   workflow_dispatch:
 
 permissions:
@@ -36,6 +37,8 @@ jobs:
         run: npm run typecheck
 
       - name: Build production site
+        env:
+          VITE_API_MODE: mock
         run: npm run build
 
       - name: Configure GitHub Pages

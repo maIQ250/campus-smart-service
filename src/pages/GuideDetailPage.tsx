@@ -19,30 +19,61 @@ import { Link, useParams } from 'react-router-dom';
 import { EmptyState } from '../components/common/EmptyState';
 import { StatusBadge } from '../components/common/StatusBadge';
 import { guideCategoryLabels } from '../data/serviceCategories';
-import { getGuideById } from '../services/campusService';
+import {
+  formatCampusError,
+  getGuideById,
+} from '../services/campusService';
 import type { CampusGuide } from '../types';
+
+function getSafeHttpUrl(value: string | null | undefined): string | null {
+  if (!value) {
+    return null;
+  }
+  try {
+    const url = new URL(value);
+    return url.protocol === 'http:' || url.protocol === 'https:'
+      ? url.toString()
+      : null;
+  } catch {
+    return null;
+  }
+}
 
 export function GuideDetailPage() {
   const { guideId } = useParams();
   const [guide, setGuide] = useState<CampusGuide | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [retryNonce, setRetryNonce] = useState(0);
 
   useEffect(() => {
+    const controller = new AbortController();
     let active = true;
 
     if (!guideId) {
       setGuide(null);
       setIsLoading(false);
+      setError('');
       return () => {
         active = false;
+        controller.abort();
       };
     }
 
+    setGuide(null);
+    setError('');
     setIsLoading(true);
-    void getGuideById(guideId)
+
+    void getGuideById(guideId, controller.signal)
       .then((response) => {
         if (active) {
           setGuide(response.data);
+        }
+      })
+      .catch((requestError: unknown) => {
+        const message = formatCampusError(requestError);
+        if (active && message) {
+          setError(message);
         }
       })
       .finally(() => {
@@ -53,8 +84,9 @@ export function GuideDetailPage() {
 
     return () => {
       active = false;
+      controller.abort();
     };
-  }, [guideId]);
+  }, [guideId, retryNonce]);
 
   if (isLoading) {
     return (
@@ -67,12 +99,37 @@ export function GuideDetailPage() {
     );
   }
 
+  if (error) {
+    return (
+      <div className="guide-detail-page">
+        <EmptyState
+          title="办事指南加载失败"
+          description={error}
+          action={
+            <div className="empty-state__actions">
+              <button
+                className="button button--primary"
+                type="button"
+                onClick={() => setRetryNonce((value) => value + 1)}
+              >
+                重新加载
+              </button>
+              <Link className="button button--outline" to="/guides">
+                返回办事指南
+              </Link>
+            </div>
+          }
+        />
+      </div>
+    );
+  }
+
   if (!guide) {
     return (
       <div className="guide-detail-page">
         <EmptyState
-          title="没有找到这项办事指南"
-          description="该指南可能不存在，或链接地址有误。"
+          title="指南不存在或已失效"
+          description="该事项可能不存在、未发布、已下架，或必需资料暂时不可用。"
           action={
             <Link className="button button--primary" to="/guides">
               返回办事指南
@@ -82,6 +139,8 @@ export function GuideDetailPage() {
       </div>
     );
   }
+
+  const sourceUrl = getSafeHttpUrl(guide.sourceUrl);
 
   return (
     <div className="guide-detail-page">
@@ -112,6 +171,13 @@ export function GuideDetailPage() {
             <Bot size={17} aria-hidden="true" />
             询问助手
           </Link>
+          <Link
+            className="button button--outline"
+            to={`/feedback?guide_id=${encodeURIComponent(guide.id)}`}
+          >
+            <CircleHelp size={16} aria-hidden="true" />
+            反馈问题
+          </Link>
           <Link className="button button--outline" to="/guides">
             <ArrowLeft size={16} aria-hidden="true" />
             返回列表
@@ -129,7 +195,7 @@ export function GuideDetailPage() {
           </strong>
           <span>
             {guide.status === 'needs-review'
-              ? '未找到官方依据的字段统一显示“待核实”，请勿将其作为最终办事依据。'
+              ? '未找到官方依据的字段统一显示“资料未说明”，请勿将其作为最终办事依据。'
               : '请同时确认官方来源是否已有更新。'}
           </span>
         </div>
@@ -147,17 +213,21 @@ export function GuideDetailPage() {
                 <p>材料清单应与官方办事说明保持一致</p>
               </div>
             </div>
-            <ul className="materials-list">
-              {guide.materials.map((material, index) => (
-                <li key={`${material}-${index}`}>
-                  <span>{String(index + 1).padStart(2, '0')}</span>
-                  <div>
-                    <strong>{material}</strong>
-                    <small>请以官方最新要求为准</small>
-                  </div>
-                </li>
-              ))}
-            </ul>
+            {guide.materials.length > 0 ? (
+              <ul className="materials-list">
+                {guide.materials.map((material, index) => (
+                  <li key={`${material}-${index}`}>
+                    <span>{String(index + 1).padStart(2, '0')}</span>
+                    <div>
+                      <strong>{material}</strong>
+                      <small>请以官方最新要求为准</small>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="detail-empty">资料未说明</p>
+            )}
           </section>
 
           <section className="detail-section">
@@ -170,17 +240,20 @@ export function GuideDetailPage() {
                 <p>按步骤查看办理路径</p>
               </div>
             </div>
-            <ol className="process-list">
-              {guide.steps.map((step, index) => (
-                <li key={`${step}-${index}`}>
-                  <span>{index + 1}</span>
-                  <div>
-                    <strong>{step}</strong>
-                    <small>具体操作要求待官方资料核实</small>
-                  </div>
-                </li>
-              ))}
-            </ol>
+            {guide.steps.length > 0 ? (
+              <ol className="process-list">
+                {guide.steps.map((step, index) => (
+                  <li key={`${step}-${index}`}>
+                    <span>{index + 1}</span>
+                    <div>
+                      <strong>{step}</strong>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            ) : (
+              <p className="detail-empty">资料未说明</p>
+            )}
           </section>
 
           <section className="detail-section">
@@ -197,17 +270,17 @@ export function GuideDetailPage() {
               <div>
                 <MapPin size={19} aria-hidden="true" />
                 <span>办理地点</span>
-                <strong>{guide.location}</strong>
+                <strong>{guide.location ?? '资料未说明'}</strong>
               </div>
               <div>
                 <Clock3 size={19} aria-hidden="true" />
                 <span>办理时间</span>
-                <strong>{guide.officeHours}</strong>
+                <strong>{guide.officeHours ?? '资料未说明'}</strong>
               </div>
               <div>
                 <Phone size={19} aria-hidden="true" />
                 <span>联系方式</span>
-                <strong>{guide.contact}</strong>
+                <strong>{guide.contact ?? '资料未说明'}</strong>
               </div>
             </div>
           </section>
@@ -232,13 +305,13 @@ export function GuideDetailPage() {
             <div>
               <dt>官方链接</dt>
               <dd>
-                {guide.sourceUrl ? (
-                  <a href={guide.sourceUrl} target="_blank" rel="noreferrer">
+                {sourceUrl ? (
+                  <a href={sourceUrl} target="_blank" rel="noreferrer">
                     打开来源
                     <ExternalLink size={13} aria-hidden="true" />
                   </a>
                 ) : (
-                  '待补充'
+                  '资料未提供'
                 )}
               </dd>
             </div>
@@ -246,7 +319,7 @@ export function GuideDetailPage() {
               <dt>最近核实时间</dt>
               <dd>
                 <CalendarClock size={15} aria-hidden="true" />
-                {guide.lastVerifiedAt || '待核实'}
+                {guide.lastVerifiedAt ?? '待核实'}
               </dd>
             </div>
             <div>
@@ -257,22 +330,45 @@ export function GuideDetailPage() {
             </div>
           </dl>
 
-          {guide.sourceReferences && guide.sourceReferences.length > 0 && (
+          {guide.sourceReferences.length > 0 && (
             <div className="source-card__references">
               <strong>参考来源</strong>
-              {guide.sourceReferences.map((source) => (
-                <a key={source.title} href={source.url} target="_blank" rel="noreferrer">
-                  {source.title}
-                  <ExternalLink size={13} aria-hidden="true" />
-                </a>
-              ))}
+              {guide.sourceReferences.map((source, index) => {
+                const referenceUrl = getSafeHttpUrl(source.url);
+                return (
+                  <div
+                    className="guide-reference"
+                    key={`${source.title}-${source.updatedAt ?? ''}-${index}`}
+                  >
+                    {referenceUrl ? (
+                      <a href={referenceUrl} target="_blank" rel="noreferrer">
+                        {source.title}
+                        <ExternalLink size={13} aria-hidden="true" />
+                      </a>
+                    ) : (
+                      <span>{source.title}</span>
+                    )}
+                    <small>
+                      {[
+                        source.section,
+                        source.lineStart && source.lineEnd
+                          ? `行 ${source.lineStart}-${source.lineEnd}`
+                          : null,
+                        source.updatedAt,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ') || '补充资料'}
+                    </small>
+                  </div>
+                );
+              })}
             </div>
           )}
 
           <div className="source-card__help">
             <CircleHelp size={18} aria-hidden="true" />
             <p>发现信息有误或掌握官方来源？欢迎提交反馈帮助完善。</p>
-            <Link to="/feedback">
+            <Link to={`/feedback?guide_id=${encodeURIComponent(guide.id)}`}>
               反馈问题
               <ChevronRight size={14} aria-hidden="true" />
             </Link>

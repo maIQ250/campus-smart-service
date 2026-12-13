@@ -14,6 +14,75 @@ export const questions = {
     "message": "东校区"
   }
 } satisfies Record<string, Api["ChatRequest"]>;
+export const guidePages = {
+  "cards": {
+    "items": [
+      {
+        "id": "campus-card-services",
+        "title": "校园卡补办（示例）",
+        "category": "campus-life",
+        "summary": "查询补办材料与窗口。",
+        "location": "东校区服务大厅一楼 3 号窗口",
+        "office_hours": null,
+        "status": "needs-review"
+      }
+    ],
+    "total": 1,
+    "limit": 20,
+    "offset": 0
+  },
+  "empty": {
+    "items": [],
+    "total": 0,
+    "limit": 20,
+    "offset": 0
+  }
+} satisfies Record<string, Api["GuidePage"]>;
+export const cardGuide = {
+  "id": "campus-card-services",
+  "title": "校园卡补办（示例）",
+  "category": "campus-life",
+  "summary": "查询补办材料与窗口。",
+  "location": "东校区服务大厅一楼 3 号窗口",
+  "office_hours": null,
+  "status": "needs-review",
+  "materials": [
+    "学生证",
+    "申请表"
+  ],
+  "steps": [
+    "准备学生证和申请表",
+    "前往示例窗口办理"
+  ],
+  "contact": null,
+  "source_name": "示例大学校园卡中心",
+  "source_url": "https://example.org/card",
+  "last_verified_at": null,
+  "source_references": [],
+  "tags": [
+    "校园卡",
+    "补办"
+  ]
+} satisfies Api["GuideDetail"];
+export const feedbackIssue = {
+  "submission_id": "00000000-0000-4000-8000-000000000021",
+  "type": "content-issue",
+  "satisfaction": 4,
+  "content": "建议补充校园卡服务窗口的办公时间。",
+  "contact": "",
+  "guide_id": "campus-card-services"
+} satisfies Api["FeedbackRequest"];
+export const feedbackReceipt = {
+  "id": "00000000-0000-4000-8000-000000000022",
+  "submitted_at": "2026-12-13T10:00:00+08:00"
+} satisfies Api["FeedbackReceipt"];
+export const feedbackConflict = {
+  "request_id": "00000000-0000-4000-8000-000000000023",
+  "code": "submission_id_reused",
+  "message": "提交编号已用于其他反馈。",
+  "retryable": false,
+  "fields": []
+} satisfies Api["ApiError"];
 export const replies = {
   "answered": {
     "request_id": "00000000-0000-4000-8000-000000000009",
@@ -62,6 +131,14 @@ export const replies = {
         "caption": "东校区窗口示意图（示例）",
         "thumbnail_url": "/api/v1/chat/00000000-0000-4000-8000-000000000003/images/00000000-0000-4000-8000-000000000008/thumbnail",
         "full_url": "/api/v1/chat/00000000-0000-4000-8000-000000000003/images/00000000-0000-4000-8000-000000000008/full"
+      }
+    ],
+    "attachments": [
+      {
+        "attachment_ref_id": "00000000-0000-4000-8000-000000000025",
+        "source_id": "S1",
+        "filename": "校园卡补办申请表（示例）.pdf",
+        "download_url": "/api/v1/chat/00000000-0000-4000-8000-000000000003/attachments/00000000-0000-4000-8000-000000000025"
       }
     ],
     "options": [],
@@ -300,10 +377,8 @@ export const queuedJob = {
 export const searchResult = {
   "request_id": "00000000-0000-4000-8000-000000000024",
   "status": "ok",
-  "mode": "keyword_only",
-  "warnings": [
-    "no_query_vector"
-  ],
+  "mode": "vector_only",
+  "warnings": [],
   "results": [
     {
       "rank": 1,

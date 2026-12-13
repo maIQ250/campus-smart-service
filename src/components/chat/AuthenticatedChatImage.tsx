@@ -1,16 +1,19 @@
 import { Image as ImageIcon, LoaderCircle, Maximize2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { ApiHttpError } from '../../api/errors';
 import { chatService, formatChatError } from '../../services/chatService';
 import type { ChatImage } from '../../types/chatApi';
 
 interface AuthenticatedChatImageProps {
   image: ChatImage;
   isDemo: boolean;
+  onResourceInvalidated: () => void;
 }
 
 export function AuthenticatedChatImage({
   image,
   isDemo,
+  onResourceInvalidated,
 }: AuthenticatedChatImageProps) {
   const [thumbnailUrl, setThumbnailUrl] = useState('');
   const [fullUrl, setFullUrl] = useState('');
@@ -19,6 +22,22 @@ export function AuthenticatedChatImage({
   const [error, setError] = useState('');
   const fullObjectUrlRef = useRef('');
   const fullControllerRef = useRef<AbortController | null>(null);
+  const invalidatedRef = useRef(false);
+
+  function handleLoadError(loadError: unknown) {
+    if (loadError instanceof DOMException && loadError.name === 'AbortError') {
+      return;
+    }
+    setError(formatChatError(loadError));
+    if (
+      !invalidatedRef.current &&
+      loadError instanceof ApiHttpError &&
+      loadError.status === 404
+    ) {
+      invalidatedRef.current = true;
+      onResourceInvalidated();
+    }
+  }
 
   useEffect(() => {
     const controller = new AbortController();
@@ -38,11 +57,8 @@ export function AuthenticatedChatImage({
         setThumbnailUrl(objectUrl);
       })
       .catch((loadError: unknown) => {
-        if (
-          active &&
-          !(loadError instanceof DOMException && loadError.name === 'AbortError')
-        ) {
-          setError(formatChatError(loadError));
+        if (active) {
+          handleLoadError(loadError);
         }
       })
       .finally(() => {
@@ -86,11 +102,7 @@ export function AuthenticatedChatImage({
       fullObjectUrlRef.current = objectUrl;
       setFullUrl(objectUrl);
     } catch (loadError) {
-      if (
-        !(loadError instanceof DOMException && loadError.name === 'AbortError')
-      ) {
-        setError(formatChatError(loadError));
-      }
+      handleLoadError(loadError);
     } finally {
       setIsFullLoading(false);
     }

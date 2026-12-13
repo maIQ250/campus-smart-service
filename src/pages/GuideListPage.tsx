@@ -2,11 +2,12 @@ import {
   ArrowRight,
   BookOpenText,
   Filter,
+  LoaderCircle,
   Search,
   SlidersHorizontal,
   X,
 } from 'lucide-react';
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { EmptyState } from '../components/common/EmptyState';
 import { PageHeader } from '../components/common/PageHeader';
@@ -15,9 +16,14 @@ import {
   guideCategoryLabels,
   serviceCategories,
 } from '../data/serviceCategories';
-import { useDebouncedValue } from '../hooks/useDebouncedValue';
-import { getGuides } from '../services/campusService';
-import type { CampusGuide, GuideCategory } from '../types';
+import {
+  API_MODE,
+  formatCampusError,
+  getGuides,
+} from '../services/campusService';
+import type { CampusGuideSummary, GuideCategory } from '../types';
+
+const PAGE_SIZE = 20;
 
 function isGuideCategory(value: string | null): value is GuideCategory {
   return (
@@ -31,84 +37,123 @@ function isGuideCategory(value: string | null): value is GuideCategory {
 
 export function GuideListPage() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const keywordParam = searchParams.get('q') ?? '';
   const categoryParam = searchParams.get('category');
-  const initialCategory = isGuideCategory(categoryParam)
-    ? categoryParam
-    : undefined;
-  const [keyword, setKeyword] = useState(searchParams.get('q') ?? '');
-  const [submittedKeyword, setSubmittedKeyword] = useState(
-    searchParams.get('q') ?? '',
-  );
-  const [category, setCategory] = useState<GuideCategory | undefined>(
-    initialCategory,
-  );
-  const [guides, setGuides] = useState<CampusGuide[]>([]);
+  const category = isGuideCategory(categoryParam) ? categoryParam : undefined;
+  const [keyword, setKeyword] = useState(keywordParam);
+  const [guides, setGuides] = useState<CampusGuideSummary[]>([]);
+  const [total, setTotal] = useState(0);
+  const [offset, setOffset] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
-  const debouncedKeyword = useDebouncedValue(keyword);
+  const [error, setError] = useState('');
+  const [retryNonce, setRetryNonce] = useState(0);
+  const requestSequenceRef = useRef(0);
 
   useEffect(() => {
-    const nextKeyword = searchParams.get('q') ?? '';
-    const nextCategoryParam = searchParams.get('category');
-    setKeyword(nextKeyword);
-    setSubmittedKeyword(nextKeyword);
-    setCategory(
-      isGuideCategory(nextCategoryParam) ? nextCategoryParam : undefined,
-    );
-  }, [searchParams]);
+    setKeyword(keywordParam);
+  }, [keywordParam]);
 
   useEffect(() => {
-    let active = true;
+    setOffset(0);
+    setError('');
+  }, [keywordParam, category]);
+
+  useEffect(() => {
+    const sequence = requestSequenceRef.current + 1;
+    requestSequenceRef.current = sequence;
+    const controller = new AbortController();
+
     setIsLoading(true);
+    setError('');
+    if (offset === 0) {
+      setGuides([]);
+    }
 
-    void getGuides({ keyword: debouncedKeyword, category })
+    void getGuides(
+      {
+        keyword: keywordParam,
+        category,
+        limit: PAGE_SIZE,
+        offset,
+      },
+      controller.signal,
+    )
       .then((response) => {
-        if (active) {
-          setGuides(response.data);
+        if (requestSequenceRef.current !== sequence) {
+          return;
+        }
+
+        setTotal(response.total);
+        setGuides((current) => {
+          const next =
+            offset === 0 ? response.data : [...current, ...response.data];
+          return next.filter(
+            (guide, index) =>
+              next.findIndex((candidate) => candidate.id === guide.id) === index,
+          );
+        });
+      })
+      .catch((requestError: unknown) => {
+        if (requestSequenceRef.current === sequence) {
+          setError(formatCampusError(requestError));
         }
       })
       .finally(() => {
-        if (active) {
+        if (requestSequenceRef.current === sequence) {
           setIsLoading(false);
         }
       });
 
     return () => {
-      active = false;
+      controller.abort();
     };
-  }, [category, debouncedKeyword]);
+  }, [category, keywordParam, offset, retryNonce]);
 
   function updateUrl(nextKeyword: string, nextCategory?: GuideCategory) {
     const params = new URLSearchParams();
+    const normalized = nextKeyword.trim().slice(0, 100);
 
-    if (nextKeyword.trim()) {
-      params.set('q', nextKeyword.trim());
+    if (normalized) {
+      params.set('q', normalized);
     }
     if (nextCategory) {
       params.set('category', nextCategory);
     }
 
+    setOffset(0);
     setSearchParams(params, { replace: true });
   }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setSubmittedKeyword(keyword);
     updateUrl(keyword, category);
   }
 
   function handleCategoryChange(nextCategory?: GuideCategory) {
-    setCategory(nextCategory);
-    updateUrl(submittedKeyword, nextCategory);
+    updateUrl(keyword, nextCategory);
   }
 
   function clearFilters() {
     setKeyword('');
-    setSubmittedKeyword('');
-    setCategory(undefined);
+    setOffset(0);
     setSearchParams({}, { replace: true });
   }
 
-  const hasFilters = keyword.trim() !== '' || category !== undefined;
+  function loadMore() {
+    if (isLoading) {
+      return;
+    }
+    if (offset > 0 && error) {
+      setRetryNonce((value) => value + 1);
+      return;
+    }
+    setOffset(guides.length);
+  }
+
+  const hasFilters = keywordParam !== '' || category !== undefined;
+  const hasMore = offset + guides.length < total;
+  const isInitialLoading = isLoading && offset === 0;
+  const isAppending = isLoading && offset > 0;
 
   return (
     <div className="guide-list-page">
@@ -133,6 +178,7 @@ export function GuideListPage() {
           <input
             id="guide-search-input"
             value={keyword}
+            maxLength={100}
             onChange={(event) => setKeyword(event.target.value)}
             placeholder="输入事项关键词，如：成绩、证明、校园卡"
           />
@@ -143,7 +189,6 @@ export function GuideListPage() {
               aria-label="清空搜索关键词"
               onClick={() => {
                 setKeyword('');
-                setSubmittedKeyword('');
                 updateUrl('', category);
               }}
             >
@@ -188,7 +233,9 @@ export function GuideListPage() {
             <BookOpenText size={18} aria-hidden="true" />
           </span>
           <span>
-            {isLoading ? '正在检索指南…' : `找到 ${guides.length} 项办事指南`}
+            {isInitialLoading
+              ? '正在检索指南…'
+              : `共找到 ${total} 项办事指南`}
           </span>
           {category && (
             <span className="results-toolbar__filter">
@@ -196,9 +243,9 @@ export function GuideListPage() {
               {guideCategoryLabels[category]}
             </span>
           )}
-          {submittedKeyword && (
+          {keywordParam && (
             <span className="results-toolbar__filter">
-              关键词：{submittedKeyword}
+              关键词：{keywordParam}
             </span>
           )}
         </div>
@@ -209,7 +256,7 @@ export function GuideListPage() {
         )}
       </div>
 
-      {isLoading ? (
+      {isInitialLoading ? (
         <div className="guide-grid" aria-label="正在加载办事指南">
           {[1, 2, 3, 4, 5, 6].map((item) => (
             <div className="guide-skeleton" key={item}>
@@ -220,21 +267,69 @@ export function GuideListPage() {
             </div>
           ))}
         </div>
+      ) : error && guides.length === 0 ? (
+        <EmptyState
+          title="办事指南加载失败"
+          description={error}
+          action={
+            <button
+              className="button button--outline"
+              type="button"
+              onClick={() => setRetryNonce((value) => value + 1)}
+            >
+              重新加载
+            </button>
+          }
+        />
       ) : guides.length > 0 ? (
-        <div className="guide-grid">
-          {guides.map((guide) => (
-            <GuideCard key={guide.id} guide={guide} />
-          ))}
-        </div>
+        <>
+          <div className="guide-grid">
+            {guides.map((guide) => (
+              <GuideCard key={guide.id} guide={guide} />
+            ))}
+          </div>
+
+          {error && <div className="inline-load-error">{error}</div>}
+
+          {hasMore && (
+            <div className="load-more-row">
+              <button
+                className="button button--outline"
+                type="button"
+                disabled={isLoading}
+                onClick={loadMore}
+              >
+                {isAppending ? (
+                  <LoaderCircle className="spin" size={16} aria-hidden="true" />
+                ) : null}
+                {isAppending
+                  ? '正在加载…'
+                  : error
+                    ? '重试加载更多'
+                    : '加载更多'}
+              </button>
+            </div>
+          )}
+        </>
       ) : (
         <EmptyState
           title="没有找到匹配的办事指南"
-          description="可以尝试缩短关键词、切换服务分类，或直接向演示助手描述问题。"
+          description={
+            API_MODE === 'mock'
+              ? '可以尝试缩短关键词、切换服务分类，或直接向演示助手描述问题。'
+              : '可以尝试缩短关键词或切换服务分类，也可以直接向校园助手提问。'
+          }
           action={
             <div className="empty-state__actions">
-              <button className="button button--outline" type="button" onClick={clearFilters}>
-                清除筛选条件
-              </button>
+              {hasFilters && (
+                <button
+                  className="button button--outline"
+                  type="button"
+                  onClick={clearFilters}
+                >
+                  清除筛选条件
+                </button>
+              )}
               <Link className="button button--primary" to="/chat">
                 向助手提问
               </Link>

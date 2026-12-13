@@ -13,6 +13,7 @@ import {
   type DisplaySource,
 } from '../../api/chatAdapter';
 import type { ChatResponse, Source } from '../../types/chatApi';
+import { AttachmentDownload } from './AttachmentDownload';
 import { AuthenticatedChatImage } from './AuthenticatedChatImage';
 
 interface ChatResponseViewProps {
@@ -20,6 +21,7 @@ interface ChatResponseViewProps {
   isDemo: boolean;
   optionsDisabled: boolean;
   onOptionSelect: (option: string) => void;
+  onResourceInvalidated: () => void;
 }
 
 function formatCollectedAt(source: Source): string {
@@ -35,10 +37,14 @@ function SourceCard({
   displaySource,
   responseId,
   isDemo,
+  attachments,
+  onResourceInvalidated,
 }: {
   displaySource: DisplaySource;
   responseId: string;
   isDemo: boolean;
+  attachments: ChatResponse['attachments'];
+  onResourceInvalidated: () => void;
 }) {
   const { source, citationNumber } = displaySource;
   const safeUrl = getSafeHttpUrl(source.url);
@@ -73,6 +79,14 @@ function SourceCard({
           <span>{formatCollectedAt(source)}</span>
           <span>{source.campus}</span>
           {source.section && <span>{source.section}</span>}
+          {source.source_type === 'markdown' && (
+            <span>
+              手册行号{' '}
+              {source.line_start && source.line_end
+                ? `${source.line_start}-${source.line_end}`
+                : '未知'}
+            </span>
+          )}
           <span>
             {source.evidence_type === 'image_transcript'
               ? '图片转录证据'
@@ -83,13 +97,49 @@ function SourceCard({
             <span className="is-demo">演示数据 · 非珠海科技学院官方办事信息</span>
           )}
         </div>
+        {source.citations && source.citations.length > 0 && (
+          <div className="chat-source-card__citations">
+            {source.citations.map((citation) => {
+              const citationUrl = getSafeHttpUrl(citation.url);
+              return citationUrl ? (
+                <a
+                  key={`${citation.code}-${citation.label}`}
+                  href={citationUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  <strong>{citation.code}</strong>
+                  {citation.label}
+                  <ExternalLink size={12} aria-hidden="true" />
+                </a>
+              ) : (
+                <span key={`${citation.code}-${citation.label}`}>
+                  <strong>{citation.code}</strong>
+                  {citation.label}
+                </span>
+              );
+            })}
+          </div>
+        )}
         {safeUrl ? (
           <a href={safeUrl} target="_blank" rel="noreferrer">
             查看原始来源
             <ExternalLink size={13} aria-hidden="true" />
           </a>
-        ) : (
+        ) : source.url ? (
           <span className="chat-source-card__unsafe">来源链接未通过安全校验</span>
+        ) : null}
+        {attachments && attachments.length > 0 && (
+          <div className="chat-source-card__attachments">
+            {attachments.map((attachment) => (
+              <AttachmentDownload
+                key={attachment.attachment_ref_id}
+                attachment={attachment}
+                isDemo={isDemo}
+                onResourceInvalidated={onResourceInvalidated}
+              />
+            ))}
+          </div>
         )}
       </div>
     </article>
@@ -101,6 +151,7 @@ export function ChatResponseView({
   isDemo,
   optionsDisabled,
   onOptionSelect,
+  onResourceInvalidated,
 }: ChatResponseViewProps) {
   const display = createChatDisplayModel(response);
 
@@ -170,6 +221,7 @@ export function ChatResponseView({
               key={image.image_ref_id}
               image={image}
               isDemo={isDemo}
+              onResourceInvalidated={onResourceInvalidated}
             />
           ))}
         </div>
@@ -187,6 +239,10 @@ export function ChatResponseView({
               displaySource={displaySource}
               responseId={response.request_id}
               isDemo={isDemo}
+              attachments={display.attachments.filter(
+                (attachment) => attachment.source_id === displaySource.source.id,
+              )}
+              onResourceInvalidated={onResourceInvalidated}
             />
           ))}
         </section>
