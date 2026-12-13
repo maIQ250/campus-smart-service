@@ -12,7 +12,7 @@ GitHub 仓库：`maIQ250/campus-smart-service`
 - 首页、AI 问答、办事指南、办事详情、服务分类和意见反馈均已实现。
 - 搜索、分类筛选、连续对话、来源展示、表单校验和本地提交均可交互。
 - 当前没有工作区校园资料，所有办事指南均为明确标注的前端演示数据，事项字段统一标记为“待核实”。
-- AI 问答使用本地关键词匹配，不调用任何外部模型。
+- AI 问答已按后端 OpenAPI 的会话、引用块和回答状态模型完成前端适配；当前默认使用明确标注的 Mock 数据。
 - 意见反馈只保存在浏览器 `localStorage`，不会上传。
 
 > 校务信息请始终以学校官方最新通知为准。在补充可靠来源前，请勿将本项目内容作为实际办事依据。
@@ -42,74 +42,80 @@ npm run build
 npm run preview
 ```
 
-如果未来把 `dist/` 部署到静态托管平台，请配置 SPA history fallback，把未知路径回退到 `index.html`；否则直接刷新 `/guides/:id` 等深层链接时可能由托管平台返回 404。使用 `npm run preview` 时，Vite 已自动处理该回退。
+项目同时使用 `HashRouter` 和 Vite 项目子路径 `/campus-smart-service/`，因此 GitHub Pages 上刷新子页面不需要额外的服务器回退规则。部署后的站点地址为：
 
-## Vercel 在线部署
+```text
+https://maiq250.github.io/campus-smart-service/
+```
 
-项目使用 `BrowserRouter`，根目录的 `vercel.json` 已配置 SPA 重写，使首页、AI 问答、办事指南、办事详情和意见反馈等路径可以直接访问与刷新。
+## GitHub Pages 在线部署
 
-### 从 GitHub 导入
+### 启用 GitHub Pages
 
-1. 登录 [Vercel](https://vercel.com/)，进入控制台并选择 **Add New → Project**。
-2. 导入 GitHub 仓库 `maIQ250/campus-smart-service`。
-3. 如果 GitHub 尚未授权，按 Vercel 提示安装 GitHub App，并只授权该仓库。
-4. 项目名可设为 `campus-smart-service`。
-5. 在构建配置中确认：
-   - Framework Preset：`Vite`
-   - Root Directory：`./`
-   - Install Command：`npm ci`
-   - Build Command：`npm run build`
-   - Output Directory：`dist`
-6. 当前前端演示模式不需要填写环境变量，直接点击 **Deploy**。
+首次部署前，在 GitHub 仓库完成以下设置：
 
-`vercel.json` 已声明框架、安装命令、构建命令、输出目录与重写规则。Vercel 导入时仍应确认 Root Directory 为仓库根目录。
+1. 打开 `maIQ250/campus-smart-service` 仓库。
+2. 进入 **Settings → Pages**。
+3. 在 **Build and deployment** 的 **Source** 中选择 **GitHub Actions**。
+4. 不需要选择 `Deploy from a branch`，构建产物由 GitHub Actions 生成。
 
-### 环境变量
+仓库中的 [.github/workflows/deploy.yml](.github/workflows/deploy.yml) 使用 Node.js 22，依次执行：
 
-当前 `.env.example` 默认使用本地模拟数据：
+1. 检出仓库。
+2. 运行 `npm ci` 安装锁定版本的依赖。
+3. 运行 `npm run typecheck`。
+4. 运行 `npm run build`。
+5. 将 `dist/` 上传为 GitHub Pages Artifact。
+6. 使用 GitHub 官方 Pages 部署 Action 发布网站。
+
+工作流在 `main` 分支收到 push 时自动运行，也可以在 GitHub 的 **Actions** 页面手动触发。
+
+### 访问网站
+
+项目是 GitHub Pages 项目站点，访问根路径为：
+
+```text
+https://maiq250.github.io/campus-smart-service/
+```
+
+由于使用 `HashRouter`，页面地址会带有 `#`。例如：
+
+```text
+https://maiq250.github.io/campus-smart-service/#/chat
+https://maiq250.github.io/campus-smart-service/#/guides
+https://maiq250.github.io/campus-smart-service/#/guides/course-grade-query
+https://maiq250.github.io/campus-smart-service/#/feedback
+```
+
+这些地址可以直接访问和刷新，不需要下载项目或安装 Node.js。
+
+### 自动更新网站
+
+GitHub 的 **Settings → Pages → Source** 选择 **GitHub Actions** 后，向 `main` 分支推送新提交即可：
+
+1. 本地完成修改并运行 `npm run typecheck`、`npm run build`。
+2. 提交并推送至 GitHub `main`。
+3. **Actions → Deploy to GitHub Pages** 会自动开始构建。
+4. `build` 和 `deploy` Job 成功后，公开网站更新。
+
+也可以进入 **Actions → Deploy to GitHub Pages → Run workflow** 手动重新部署当前 `main`。
+
+### 查看 Actions 日志
+
+1. 打开仓库的 **Actions** 页面。
+2. 选择最新一次 **Deploy to GitHub Pages** 运行。
+3. 在左侧依次查看 **Build** 和 **Deploy** Job。
+4. 展开每一步可查看依赖安装、类型检查、构建和 Pages 发布日志。
+5. 成功后，Deployment 页面会提供实际网站地址；失败时先查看红色步骤的完整日志。
+
+当前 `.env.example` 默认使用本地模拟数据，GitHub Pages 部署不需要配置 API Key 或真实环境变量：
 
 ```env
 VITE_API_MODE=mock
-VITE_CAMPUS_API_BASE_URL=/api
+VITE_CAMPUS_API_BASE_URL=http://127.0.0.1:8000
 ```
 
-当前部署不要求在 Vercel 添加变量。未来接入真实后端时，可在 Vercel 项目的 **Settings → Environment Variables** 中配置对应变量；不要把 API Key、Token、数据库密码放入 `VITE_` 变量，因为它们会暴露在前端构建产物中。
-
-### 获取部署网址
-
-首次部署完成后，Vercel 会展示项目概览，并在 **Domains** 或最近一次 **Deployment** 页面提供公开网址，通常格式为：
-
-```text
-https://campus-smart-service.vercel.app
-```
-
-如果该域名已被占用，Vercel 会生成带项目或团队标识的实际域名，请以控制台显示为准。
-
-### GitHub 自动部署
-
-完成首次导入后，Vercel 会在仓库连接状态下监听 GitHub 提交：
-
-1. 本地通过检查后运行 `git add` 和 `git commit`。
-2. 将提交推送到 GitHub 的 `main` 分支。
-3. Vercel 自动创建 Production Deployment。
-4. 推送到其他分支或在 Pull Request 中提交时，Vercel 通常创建 Preview Deployment。
-
-本次任务只新增部署配置和文档，不自动提交或推送。需要完成 Git 检查并推送后，Vercel 才能从 GitHub 触发这些配置的部署。
-
-### 查看部署日志
-
-1. 打开 Vercel 项目的 **Deployments** 页面。
-2. 选择目标部署，查看 **Building**、**Logs** 和最终状态。
-3. 构建失败时，优先根据日志检查依赖安装、TypeScript、Vite 构建和输出目录。
-4. 运行时问题可在 **Logs** 或 **Observability** 中查看；浏览器路由问题应同时检查 `vercel.json` 重写是否已随最新提交部署。
-
-部署后建议直接访问并刷新以下路径：
-
-- `/`
-- `/chat`
-- `/guides`
-- `/guides/course-grade-query`
-- `/feedback`
+未来接入真实后端时，再通过 GitHub Actions Secrets 或构建环境变量提供非敏感配置。不要把 API Key、Token、数据库密码写成 `VITE_` 变量，因为它们会进入公开的前端构建产物。
 
 ## 环境变量
 
@@ -117,21 +123,40 @@ https://campus-smart-service.vercel.app
 
 ```env
 VITE_API_MODE=mock
-VITE_CAMPUS_API_BASE_URL=/api
+VITE_CAMPUS_API_BASE_URL=http://127.0.0.1:8000
 ```
 
-- `VITE_API_MODE=mock`：使用本地模拟服务，当前默认值。
-- `VITE_API_MODE=live`：通过 `VITE_CAMPUS_API_BASE_URL` 请求未来后端。
+- 当前聊天服务强制使用本地 Mock；即使把 `VITE_API_MODE` 改为 `live`，本版本也不会发出聊天网络请求。
+- `VITE_API_MODE` 和 `VITE_CAMPUS_API_BASE_URL` 仅作为未来真实适配的配置预留。
 - 不要在 `VITE_` 变量中放置 API Key、模型密钥、数据库密码等秘密信息；所有 `VITE_` 变量都会进入前端构建产物。
 
-当前没有真实后端。切换为 `live` 后，需要由后端实现 [docs/api-contract.md](docs/api-contract.md) 中约定的接口。
+当前没有真实后端，也不会发送学生会话、聊天、历史、停止或图片网络请求。
+
+## OpenAPI 契约同步
+
+- 源仓库：`yu-isnot-work/campus-kb`
+- OpenAPI：`docs/api/openapi.yaml`
+- 采用提交：`707249c5ae102f91acd5728790d842faf14ebcdf`
+- 同步日期：2026-12-13
+
+生成文件位于 [src/api/contract](src/api/contract/)：
+
+- `schema.d.ts`
+- `fixtures.ts`
+
+这些文件由后端 OpenAPI 生成，不允许手工修改。后端契约更新后应整体替换生成文件，并同步更新 [契约说明](src/api/contract/README.md) 中的提交哈希和日期。
 
 ## 项目结构
 
 ```text
 src/
+├── api/
+│   ├── contract/        # 后端生成的类型与 fixtures
+│   ├── chatAdapter.ts   # ChatResponse 展示适配
+│   └── mockChatService.ts
 ├── components/
 │   ├── common/          # 品牌、状态、空状态、页面标题等公共组件
+│   ├── chat/            # 会话侧栏、回答、来源、图片和输入组件
 │   ├── guide/           # 办事指南卡片
 │   └── layout/          # 桌面侧栏和移动端应用外壳
 ├── data/
@@ -150,7 +175,8 @@ src/
 │   └── NotFoundPage.tsx
 ├── services/
 │   ├── campusService.ts # 页面统一调用的服务边界
-│   └── mockCampusApi.ts # 本地模拟实现
+│   ├── mockCampusApi.ts # 指南与反馈本地模拟
+│   └── chatService.ts   # 当前强制本地 Mock 的聊天服务
 ├── styles/
 │   ├── variables.css
 │   ├── global.css
@@ -190,7 +216,7 @@ src/
 - 五个校园服务分类由 `serviceCategories.ts` 数据驱动。
 - 办事指南支持关键字搜索、分类筛选、URL 查询参数和空结果提示。
 - 办事详情支持刷新访问，并展示材料、流程、地点、时间、联系方式、来源和核实时间。
-- AI 问答支持连续对话、常见问题、回车发送、Shift + Enter 换行、加载状态、清空对话、相关指南和来源展示。
+- AI 问答支持学生会话、连续追问、结构化回答块、引用来源、鉴权图片、追问选项、五种回答状态、停止生成、历史复核、删除对话和网络错误重试。
 - 意见反馈支持反馈类型、满意度、内容长度与必填项校验，成功后显示本地提交结果。
 - 桌面端使用左侧导航，移动端使用抽屉导航。
 - 未知路由显示 404 页面。
@@ -198,7 +224,8 @@ src/
 ## 当前模拟能力
 
 - 办事指南列表与详情：来自 `mockGuides.ts`。
-- 问答内容：按标题、分类、标签与问题文本做简单关键词匹配。
+- 问答内容：按 OpenAPI 示例模拟 `answered`、`clarify`、`conflict`、`no_evidence`、`evidence_only` 五种状态。
+- 问答图片：通过模拟的带鉴权图片路径读取，并生成只用于 UI 测试的示例图。
 - 反馈提交：写入当前浏览器 `localStorage`，键名为 `campus-service-demo-feedback`。
 - 网络延迟：模拟服务加入短延时，用于演示加载状态。
 
