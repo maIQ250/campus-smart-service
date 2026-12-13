@@ -44,6 +44,73 @@ npm run preview
 
 如果未来把 `dist/` 部署到静态托管平台，请配置 SPA history fallback，把未知路径回退到 `index.html`；否则直接刷新 `/guides/:id` 等深层链接时可能由托管平台返回 404。使用 `npm run preview` 时，Vite 已自动处理该回退。
 
+## Vercel 在线部署
+
+项目使用 `BrowserRouter`，根目录的 `vercel.json` 已配置 SPA 重写，使首页、AI 问答、办事指南、办事详情和意见反馈等路径可以直接访问与刷新。
+
+### 从 GitHub 导入
+
+1. 登录 [Vercel](https://vercel.com/)，进入控制台并选择 **Add New → Project**。
+2. 导入 GitHub 仓库 `maIQ250/campus-smart-service`。
+3. 如果 GitHub 尚未授权，按 Vercel 提示安装 GitHub App，并只授权该仓库。
+4. 项目名可设为 `campus-smart-service`。
+5. 在构建配置中确认：
+   - Framework Preset：`Vite`
+   - Root Directory：`./`
+   - Install Command：`npm ci`
+   - Build Command：`npm run build`
+   - Output Directory：`dist`
+6. 当前前端演示模式不需要填写环境变量，直接点击 **Deploy**。
+
+`vercel.json` 已声明框架、安装命令、构建命令、输出目录与重写规则。Vercel 导入时仍应确认 Root Directory 为仓库根目录。
+
+### 环境变量
+
+当前 `.env.example` 默认使用本地模拟数据：
+
+```env
+VITE_API_MODE=mock
+VITE_CAMPUS_API_BASE_URL=/api
+```
+
+当前部署不要求在 Vercel 添加变量。未来接入真实后端时，可在 Vercel 项目的 **Settings → Environment Variables** 中配置对应变量；不要把 API Key、Token、数据库密码放入 `VITE_` 变量，因为它们会暴露在前端构建产物中。
+
+### 获取部署网址
+
+首次部署完成后，Vercel 会展示项目概览，并在 **Domains** 或最近一次 **Deployment** 页面提供公开网址，通常格式为：
+
+```text
+https://campus-smart-service.vercel.app
+```
+
+如果该域名已被占用，Vercel 会生成带项目或团队标识的实际域名，请以控制台显示为准。
+
+### GitHub 自动部署
+
+完成首次导入后，Vercel 会在仓库连接状态下监听 GitHub 提交：
+
+1. 本地通过检查后运行 `git add` 和 `git commit`。
+2. 将提交推送到 GitHub 的 `main` 分支。
+3. Vercel 自动创建 Production Deployment。
+4. 推送到其他分支或在 Pull Request 中提交时，Vercel 通常创建 Preview Deployment。
+
+本次任务只新增部署配置和文档，不自动提交或推送。需要完成 Git 检查并推送后，Vercel 才能从 GitHub 触发这些配置的部署。
+
+### 查看部署日志
+
+1. 打开 Vercel 项目的 **Deployments** 页面。
+2. 选择目标部署，查看 **Building**、**Logs** 和最终状态。
+3. 构建失败时，优先根据日志检查依赖安装、TypeScript、Vite 构建和输出目录。
+4. 运行时问题可在 **Logs** 或 **Observability** 中查看；浏览器路由问题应同时检查 `vercel.json` 重写是否已随最新提交部署。
+
+部署后建议直接访问并刷新以下路径：
+
+- `/`
+- `/chat`
+- `/guides`
+- `/guides/course-grade-query`
+- `/feedback`
+
 ## 环境变量
 
 复制 `.env.example` 为 `.env` 后按需调整：
@@ -150,7 +217,7 @@ src/
 - 当前项目通过模块划分降低多人并行开发的冲突概率。
 - 提交前运行 `npm run typecheck` 和 `npm run build`。
 - 不要提交 `.env`、密钥、构建产物或本地依赖目录。
-- 首次检查时工作区没有 Git 仓库；本次已初始化本地 `main` 分支，但没有添加 remote、没有创建提交，也没有推送代码。队友可按团队现有 GitHub 仓库约定自行配置 remote。
+- 项目已上传至 GitHub 仓库 `maIQ250/campus-smart-service`，本地 `main` 跟踪 `origin/main`。
 
 ## 已知限制
 
